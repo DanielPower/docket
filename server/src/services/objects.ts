@@ -1,3 +1,4 @@
+import { adoptExistingComponents } from "../shared/catalogComponents.ts";
 import type { Tx } from "../db.ts";
 import { HttpError } from "../errors.ts";
 import type { ComponentDef, Draft, DraftComponent, DraftObjectUpdate, DraftValue } from "../shared/types.ts";
@@ -87,9 +88,11 @@ function addUpdate(updates: DraftObjectUpdate[], objectId: string, comps: DraftC
  * Also follows merge redirects for every object id in the draft.
  */
 export async function reconcileDraft(tx: Tx, input: Draft, sameAs: Record<string, string> = {}): Promise<{ draft: Draft; notes: string[] }> {
-  const draft: Draft = structuredClone({ ...input, objectUpdates: input.objectUpdates ?? [] });
   const catalog = await componentsByKey(tx);
-  const notes: string[] = [];
+  // Components proposed as new that another document has created since.
+  const adopted = adoptExistingComponents(input, catalog.values());
+  const draft: Draft = structuredClone({ ...adopted.draft, objectUpdates: adopted.draft.objectUpdates ?? [] });
+  const notes: string[] = [...adopted.notes];
 
   // Ids of objects merged since the draft was written.
   const allRefs = [

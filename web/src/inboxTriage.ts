@@ -4,6 +4,7 @@
  * only documents with nothing to decide can be filed in a batch.
  */
 import { defsFor, display, rankMatches } from "./components/DraftEditor";
+import { adoptExistingComponents } from "../../server/src/shared/catalogComponents.ts";
 import { describeChange } from "../../server/src/shared/componentChanges.ts";
 import type { ComponentDef, DocumentSummary, Draft, ObjectSummary } from "./types";
 
@@ -35,6 +36,7 @@ export interface Triage {
 export const ACTIVE = ["queued", "ocr", "analyzing"];
 
 export function effectsOf(draft: Draft, catalog: ComponentDef[], objects: ObjectSummary[]): Effects {
+  draft = adoptExistingComponents(draft, catalog).draft;
   const defs = defsFor(catalog, draft);
   const title = (id: string) => objects.find((o) => o.id === id)?.title ?? "an object";
   const links = new Set<string>();
@@ -91,6 +93,8 @@ export function triage(
   if (ACTIVE.includes(doc.status)) return { group: "processing", questions: [] };
   if (doc.status === "failed") return { group: "failed", questions: [] };
   if (!draft) return { group: "needs", questions: [doc.error ? "No proposal: fill in by hand" : "No proposal yet"] };
+  // A component proposed as new may have been created by filing another document since.
+  draft = adoptExistingComponents(draft, catalog).draft;
   const defs = defsFor(catalog, draft);
   let who: string | undefined;
   let amount: string | undefined;
@@ -103,6 +107,8 @@ export function triage(
     }
   }
   const questions = questionsOf(draft, catalog, objects, dismissed);
+  // No text and nothing proposed: usually a blank sheet, which shouldn't be batch-filed.
+  if (doc.noText && !draft.components.length) questions.unshift("Looks blank: no text found");
   return { group: questions.length ? "needs" : "ready", questions, who, amount, effects: effectsOf(draft, catalog, objects) };
 }
 

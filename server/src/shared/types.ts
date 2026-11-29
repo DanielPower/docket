@@ -125,6 +125,8 @@ export interface Proposal {
   feedback?: string[];
   /** Proposed new objects that turned out to be existing ones, and why. */
   matched?: string[];
+  /** Other inbox documents the AI thinks are pieces of this one (scanned separately), and why. */
+  related?: Array<{ id: string; reason: string }>;
 }
 
 export type DocumentStatus = "queued" | "ocr" | "analyzing" | "inbox" | "filed" | "failed" | "trashed";
@@ -144,12 +146,14 @@ export interface DocumentSummary {
   /** Why a text search matched: the words, the meaning (embeddings), or both. */
   match?: "text" | "meaning" | "both";
   error: string | null;
+  /** In the inbox with no text at all: often a blank page from the feeder. */
+  noText?: boolean;
   /** How many uploads the document was merged from; null if it wasn't merged. */
   parts?: number | null;
   /** For a document in the trash because it was merged into another: that document's title. */
   mergedInto?: string | null;
   /** For inbox documents with an AI proposal: what the proposal would file it as. */
-  proposed?: { title: string; documentDate: string | null; components: string[]; draft: Draft };
+  proposed?: { title: string; documentDate: string | null; components: string[]; draft: Draft; related?: Proposal["related"] };
   /** The document's components with their values; only when asked for (`values=1`). */
   values?: DraftComponent[];
 }

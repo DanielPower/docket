@@ -25,8 +25,6 @@ function loadDismissed(): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]") as string[]); } catch { return new Set(); }
 }
 const pairKey = (a: string, b: string) => [a, b].sort().join(":");
-/** "1 min later" (the other one's time) -> "1 min before" (this one, relative to the other). */
-const relativeTo = (gap: string) => (gap === "within a minute" ? "within a minute of" : gap.replace(/ later$/, " before").replace(/ earlier$/, " after"));
 
 /** Documents that can be filed: reviewed proposals, and failed ones filed by hand. */
 const FILEABLE = ["inbox", "failed"];
@@ -287,7 +285,14 @@ export function InboxPage() {
     }
     : undefined;
 
-  const canFile = !!doc && !!draft && FILEABLE.includes(doc.status) && !busy && !revising;
+  /** Proposed new objects that look like ones you have: filing waits until each is answered. */
+  const decisions = doc && draft && FILEABLE.includes(doc.status)
+    ? draft.newObjects
+      .map((o) => ({ o, best: rankMatches(o, objects).likely[0] }))
+      .filter((x) => x.best && !dismissed.current.has(`${doc.id}:${x.o.tempId}`))
+    : [];
+  const unanswered = decisions.length > 0;
+  const canFile = !!doc && !!draft && FILEABLE.includes(doc.status) && !busy && !revising && !unanswered;
 
   const file = async () => {
     if (!doc || !draft || !canFile) return;
@@ -337,13 +342,21 @@ export function InboxPage() {
     const x = triaged.get(a)?.amount;
     return !!x && x === triaged.get(b)?.amount;
   };
-  /** Others scanned within a few minutes of this one, likeliest first; not ones answered "Not related". */
+  /**
+   * Why the AI thinks two inbox documents are pieces of one, if it does. Either
+   * document's analysis may have said so: the one read later sees the earlier one.
+   */
+  const relatedReason = (a: string, b: string) => {
+    const from = (x: string, y: string) => items.find((i) => i.id === x)?.proposed?.related?.find((r) => r.id === y)?.reason;
+    return from(a, b) ?? from(b, a);
+  };
+  /** Documents the AI says belong with this one, nearest scan first; not ones answered "Not related". */
   const suggestionsFor = (id: string) => {
     const me = mergeable.find((i) => i.id === id);
     if (!me) return [];
     return mergeable
-      .filter((i) => i.id !== id && !notRelated.current.has(pairKey(id, i.id)) && scanGap(me.addedAt, i.addedAt).minutes <= SUGGEST_MINUTES)
-      .sort((a, b) => Number(sameAmount(id, b.id)) - Number(sameAmount(id, a.id)) || scanGap(me.addedAt, a.addedAt).minutes - scanGap(me.addedAt, b.addedAt).minutes);
+      .filter((i) => i.id !== id && !notRelated.current.has(pairKey(id, i.id)) && relatedReason(id, i.id) !== undefined)
+      .sort((a, b) => scanGap(me.addedAt, a.addedAt).minutes - scanGap(me.addedAt, b.addedAt).minutes);
   };
   const openMerge = (into: string, initial: string[]) => {
     if (into === doc?.id && !discardOk("Merging")) return;
@@ -354,7 +367,10 @@ export function InboxPage() {
     const me = items.find((i) => i.id === into);
     if (!me) return [];
     return [me, ...mergeable.filter((i) => i.id !== into)
-      .sort((a, b) => Number(sameAmount(into, b.id)) - Number(sameAmount(into, a.id)) || scanGap(me.addedAt, a.addedAt).minutes - scanGap(me.addedAt, b.addedAt).minutes)]
+      .sort((a, b) =>
+        Number(relatedReason(into, b.id) !== undefined) - Number(relatedReason(into, a.id) !== undefined) ||
+        Number(sameAmount(into, b.id)) - Number(sameAmount(into, a.id)) ||
+        scanGap(me.addedAt, a.addedAt).minutes - scanGap(me.addedAt, b.addedAt).minutes)]
       .map((i) => {
         const t = triaged.get(i.id);
         return { id: i.id, title: titleOf(i), addedAt: i.addedAt, pageCount: i.pageCount ?? 1, sub: [t?.who, t?.amount].filter(Boolean).join(" · ") || undefined };
@@ -367,7 +383,8 @@ export function InboxPage() {
     const gap = scanGap(a.addedAt, b.addedAt);
     const amount = sameAmount(into, id) ? ` · same amount ${triaged.get(id)!.amount}` : "";
     const close = gap.minutes <= SUGGEST_MINUTES;
-    return { text: `${close ? "Scanned " : "Uploaded "}${gap.text}${amount}`, strong: close || !!amount };
+    const why = relatedReason(into, id);
+    return { text: `${close ? "Scanned " : "Uploaded "}${gap.text}${amount}${why ? ` · ${why}` : ""}`, strong: !!why || !!amount };
   };
   const runMerge = async (pages: MergePageRef[]) => {
     if (!merging) return;
@@ -413,6 +430,11 @@ export function InboxPage() {
   keys.current = (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
+      if (unanswered) {
+        document.querySelector<HTMLElement>("[data-decision] button")?.focus();
+        document.querySelector("[data-decision]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+        return;
+      }
       void file();
       return;
     }
@@ -543,11 +565,6 @@ export function InboxPage() {
   const position = selectedId ? reviewable.findIndex((i) => i.id === selectedId) : -1;
   const titleMark = doc && draft && revised.current.get(doc.id)?.has("title");
   const dateMark = markFor("date");
-  const decisions = doc && draft && FILEABLE.includes(doc.status)
-    ? draft.newObjects
-      .map((o) => ({ o, best: rankMatches(o, objects).likely[0] }))
-      .filter((x) => x.best && !dismissed.current.has(`${doc.id}:${x.o.tempId}`))
-    : [];
 
   const pickedItems = items.filter((i) => picked.has(i.id));
   const suggestion = doc && doc.status === "inbox" && !merging ? suggestionsFor(doc.id)[0] : undefined;
@@ -716,12 +733,22 @@ export function InboxPage() {
                     </div>
                   )}
 
+                  {doc.status === "inbox" && !doc.error && !doc.content.trim() && !draft.components.length && (
+                    <div className={cx(ui.alert, ui.warn)}>
+                      <p className={styles.alertText}>No text was found on {doc.pageCount === 1 ? "this page" : "these pages"}. If it’s a blank sheet, delete it.</p>
+                      <div className={styles.alertActions}>
+                        <button className={ui.compact} disabled={busy} onClick={remove}>Delete</button>
+                      </div>
+                    </div>
+                  )}
+
                   {doc.status === "inbox" && suggestion && (
                     <div className={styles.suggest}>
                       {suggestion.hasThumb ? <img className={styles.suggestThumb} src={thumbUrl(suggestion.id)} alt="" /> : <span />}
                       <div className={styles.suggestText}>
-                        <b>Scanned {relativeTo(scanGap(doc.addedAt, suggestion.addedAt).text)} “{titleOf(suggestion)}”</b>
-                        <span className={ui.small}>{sameAmount(doc.id, suggestion.id) ? `Same amount, ${triaged.get(doc.id)!.amount}. ` : ""}Part of this document?</span>
+                        <b>Part of this document?</b>
+                        <span className={ui.small}>“{titleOf(suggestion)}”, scanned {scanGap(doc.addedAt, suggestion.addedAt).text}</span>
+                        <span className={ui.small}><span className={ui.aiMark}>AI</span> {relatedReason(doc.id, suggestion.id)}</span>
                       </div>
                       <div className={styles.suggestActions}>
                         <button className={cx(ui.primary, ui.compact)} onClick={() => openMerge(doc.id, [suggestion.id])}>Merge…</button>
@@ -807,8 +834,8 @@ export function InboxPage() {
                     </form>
                   )}
                   <div className={styles.fileRow}>
-                    <button className={cx(ui.primary, styles.fileBtn)} disabled={!canFile} onClick={file} title="Ctrl/⌘ + Enter">
-                      {fileLabel(draft)} <kbd className={styles.keysHint}>⌘↵</kbd>
+                    <button className={cx(ui.primary, styles.fileBtn)} disabled={!canFile} onClick={file} title={unanswered ? "Answer whether the object is one you already have first" : "Ctrl/⌘ + Enter"}>
+                      {unanswered ? "Answer the question above" : <>{fileLabel(draft)} <kbd className={styles.keysHint}>⌘↵</kbd></>}
                     </button>
                     {status?.ai && doc.status === "inbox" && (
                       <button className={styles.askBtn} onClick={() => setAsking((v) => !v)} aria-expanded={asking}>Ask AI</button>
@@ -908,7 +935,7 @@ function Decision(props: {
   const adds = rows.filter((r) => r.mine && !r.theirs).map((r) => r.label.toLowerCase());
 
   return (
-    <div className={styles.decision} role="group" aria-label="A decision for you">
+    <div className={styles.decision} role="group" aria-label="A decision for you" data-decision>
       <div className={styles.question}>
         <span className={styles.qmark} aria-hidden="true">?</span>
         Is “{o.title}” the {existing.title} you already have?
