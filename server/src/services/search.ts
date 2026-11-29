@@ -65,6 +65,7 @@ const SUMMARY_COLUMNS = sql`
   e.id, e.title, d.status, d.original_filename as "originalFilename", d.mime_type as "mimeType",
   d.document_date as "documentDate", d.added_at as "addedAt", d.page_count as "pageCount",
   d.thumb_path is not null as "hasThumb", d.error,
+  (d.status = 'inbox' and btrim(d.content) = '') as "noText",
   jsonb_array_length(d.merge_parts) as "parts",
   (select m.title from entity m where m.id = d.merged_into) as "mergedInto",
   (select array_agg(cd.key order by ci.position) from component_instance ci join component_def cd on cd.id = ci.component_id
@@ -73,7 +74,8 @@ const SUMMARY_COLUMNS = sql`
     'title', d.proposal->'draft'->>'title',
     'documentDate', d.proposal->'draft'->>'documentDate',
     'components', coalesce((select jsonb_agg(x->>'component') from jsonb_array_elements(d.proposal->'draft'->'components') x), '[]'::jsonb),
-    'draft', d.proposal->'draft'
+    'draft', d.proposal->'draft',
+    'related', d.proposal->'related'
   ) end as proposed`;
 
 type Row_ = Omit<DocumentSummary, "components" | "proposed"> & { components: string[] | null; proposed: DocumentSummary["proposed"] | null; total: number; chunk?: string | null; text_hit?: boolean; meaning_hit?: boolean };

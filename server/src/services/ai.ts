@@ -93,6 +93,14 @@ export const AnalysisSchema = z.object({
   component_changes: z
     .array(ComponentChangeSchema)
     .describe("Changes to existing catalog components: only when the owner asks for one while revising. Empty otherwise."),
+  related_documents: z
+    .array(
+      z.object({
+        document_id: z.string().describe("Id of one of the nearby documents"),
+        reason: z.string().describe("Short, checkable reason for the owner, e.g. \"Debit receipt for this invoice (same total, 411.07)\""),
+      }),
+    )
+    .describe("Nearby documents that are other pieces of this same document. Empty if none, or if no nearby documents were listed."),
   reasoning: z.string().describe("Two to five sentences for the human reviewer: what this is and why these components"),
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
@@ -204,6 +212,7 @@ export async function analyzeDocument(docId: string, revision?: Revision): Promi
   const catalog = new Map(components.map((c) => [c.key, c]));
   const objects = await objectsForPrompt(catalog);
   const examples = await similarExamples(docId, doc.content, catalog);
+  const nearby = await nearbyDocuments(docId);
 
   let content = doc.content;
   let truncationNote = "";
@@ -231,6 +240,7 @@ export async function analyzeDocument(docId: string, revision?: Revision): Promi
       doc.page_count ? `Pages: ${doc.page_count}` : "",
       attach ? "The PDF is attached; the OCR text below came from it." : "",
       `\n<document_text>\n${content || "(no text could be extracted)"}\n</document_text>${truncationNote}`,
+      nearby.length ? nearbyRequest(nearby) : "",
       revision ? revisionRequest(revision) : "\nPropose the title, date and components for this document.",
     ]
       .filter(Boolean)
@@ -272,15 +282,68 @@ export async function analyzeDocument(docId: string, revision?: Revision): Promi
     const colors = new Map(revision.draft.newComponents.map((c) => [c.key, c.color]));
     for (const nc of draft.newComponents) nc.color ??= colors.get(nc.key);
   }
+  // Only documents that were offered can be named, once each.
+  const offered = new Set(nearby.map((n) => n.id));
+  const related = parsed.related_documents
+    .filter((r, i, all) => offered.has(r.document_id) && all.findIndex((x) => x.document_id === r.document_id) === i)
+    .map((r) => ({ id: r.document_id, reason: r.reason.trim() }));
   return {
     draft,
     reasoning: parsed.reasoning,
+    ...(related.length ? { related } : {}),
     model: response.model,
     createdAt: new Date().toISOString(),
     warnings,
     ...(revision ? { feedback: [...revision.previousFeedback, revision.feedback] } : {}),
     ...(matched.length ? { matched } : {}),
   };
+}
+
+/** How far apart, in minutes, scans can arrive and still be offered as pieces of one document. */
+const NEARBY_MINUTES = 10;
+
+interface Nearby {
+  id: string;
+  filename: string;
+  minutes: number;
+  pages: number | null;
+  title: string | null;
+  text: string;
+}
+
+/**
+ * Inbox documents that arrived around the same time as this one and have been
+ * read. A document is sometimes scanned in pieces (an invoice and its debit
+ * receipt don't go through the feeder together); the model says which belong.
+ * Documents merged into another are in the trash, so they're never offered.
+ */
+async function nearbyDocuments(docId: string): Promise<Nearby[]> {
+  const rows = await sql<{ id: string; original_filename: string; seconds: number; page_count: number | null; title: string | null; text: string }[]>`
+    select d.entity_id as id, d.original_filename, extract(epoch from d.added_at - me.added_at)::float as seconds,
+           d.page_count, d.proposal->'draft'->>'title' as title, left(d.content, 700) as text
+    from document d, document me
+    where me.entity_id = ${docId} and d.entity_id <> me.entity_id
+      and d.status in ('inbox', 'analyzing') and btrim(d.content) <> ''
+      and d.added_at between me.added_at - make_interval(mins => ${NEARBY_MINUTES}) and me.added_at + make_interval(mins => ${NEARBY_MINUTES})
+    order by abs(extract(epoch from d.added_at - me.added_at))
+    limit 6`;
+  return rows.map((r) => ({ id: r.id, filename: r.original_filename, minutes: Math.round(r.seconds / 6) / 10, pages: r.page_count, title: r.title, text: r.text }));
+}
+
+function nearbyRequest(nearby: Nearby[]): string {
+  const when = (m: number) => (Math.abs(m) < 1 ? "within a minute of this one" : `${Math.abs(m)} min ${m < 0 ? "before" : "after"} this one`);
+  return [
+    "\nThese other documents arrived around the same time and were scanned separately:",
+    `<nearby_documents>\n${JSON.stringify(
+      nearby.map((n) => ({ document_id: n.id, filename: n.filename, arrived: when(n.minutes), pages: n.pages, ...(n.title ? { proposed_title: n.title } : {}), text_start: n.text })),
+      null,
+      2,
+    )}\n</nearby_documents>`,
+    "A paper document is sometimes scanned in pieces: a receipt or payment slip that goes with an invoice, a page fed separately, a form and its attachment, the back of a sheet. " +
+      "In related_documents, list only nearby documents that are other pieces of this same document, with a short reason the owner can check. " +
+      "Separate documents that merely look alike (two bills from one vendor, consecutive statements) are not pieces, and neither is a second copy of the same page. When unsure, leave it out. " +
+      "Propose this document's own title, date and components as usual, from its own text.",
+  ].join("\n");
 }
 
 function revisionRequest(r: Revision): string {
@@ -314,7 +377,7 @@ const fieldOut = (f: ComponentInput["fields"][number]) => ({
 });
 
 /** The inverse of toDraft: a draft in the model's output format, so it can be shown to the model. */
-export function draftToAnalysis(d: Draft): Omit<Analysis, "reasoning"> {
+export function draftToAnalysis(d: Draft): Omit<Analysis, "reasoning" | "related_documents"> {
   const components = (cs: Draft["components"]) =>
     cs.map((c) => ({
       component: c.component,
@@ -345,7 +408,7 @@ export function draftToAnalysis(d: Draft): Omit<Analysis, "reasoning"> {
 
 /** Converts the model's output into a Draft, dropping anything that doesn't validate. */
 export function toDraft(
-  a: Analysis,
+  a: Omit<Analysis, "related_documents">,
   catalog: Map<string, ComponentDef>,
   objectIds: Set<string>,
   opts: { allowComponentChanges?: boolean } = {},

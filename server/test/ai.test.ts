@@ -33,6 +33,7 @@ const analysis = (components: Analysis["components"]): Analysis => ({
   new_objects: [],
   existing_object_updates: [],
   component_changes: [],
+  related_documents: [],
   reasoning: "",
 });
 
