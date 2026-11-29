@@ -28,11 +28,11 @@ export function ObjectsPage() {
   }, [shown, catalog]);
   return (
     <div className={cx(ui.page, styles.page)}>
-      <div className={styles.toolbar}>
-        <h2 className={styles.heading}>Objects</h2>
-        <input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter objects" />
-        <span className={cx(ui.small, ui.muted, styles.blurb)}>Things your documents are about. Details live here once, and documents link to them.</span>
+      <div className={ui.pageHead}>
+        <h2>Objects</h2>
+        <p className={styles.blurb}>Things your documents are about. Details live here once, and documents link to them.</p>
         <span className={ui.spacer} />
+        <input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter objects" />
         <Link className={cx(ui.button, ui.primary)} to="/objects/new">New object</Link>
       </div>
       {duplicates.length > 0 && (

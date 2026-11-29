@@ -80,17 +80,17 @@ export function AskPage() {
 
   return (
     <div className={cx(ui.page, ui.narrow)}>
-      <div className={styles.head}>
+      <div className={ui.pageHead}>
         <h2>Ask</h2>
+        <p>
+          Questions about your documents. Answers link to the documents they come from
+          {history.length ? ", and you can ask follow-ups like “and last year?”" : ""}.
+        </p>
         <span className={ui.spacer} />
         {history.length > 0 && (
           <button className={ui.compact} disabled={busy} onClick={() => setHistory([])}>New conversation</button>
         )}
       </div>
-      <p className={ui.muted}>
-        Questions about your documents. Answers link to the documents they come from
-        {history.length ? ", and you can ask follow-ups like “and last year?”" : ""}.
-      </p>
 
       {history.map((x, i) => (
         <div className={styles.exchange} key={i}>

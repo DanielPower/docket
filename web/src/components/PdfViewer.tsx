@@ -30,9 +30,11 @@ export type PdfViewerProps = {
   onEditPages?: () => void;
   /** Page tools are disabled while a page edit is saving. */
   busy?: boolean;
+  /** Put at the start of the toolbar, so a page has one bar above the document (e.g. Page/Text). */
+  toolbarStart?: ReactNode;
 };
 
-export default function PdfViewer({ url, highlight, onRotatePage, onEditPages, busy }: PdfViewerProps) {
+export default function PdfViewer({ url, highlight, onRotatePage, onEditPages, busy, toolbarStart }: PdfViewerProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<PageInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,7 +146,8 @@ export default function PdfViewer({ url, highlight, onRotatePage, onEditPages, b
 
   return (
     <div className={styles.viewer}>
-      <div className={styles.toolbar}>
+      <div className={cx(ui.bar, styles.toolbar)}>
+        {toolbarStart}
         <span className={cx(ui.small, styles.pageCount)}>{pages ? `${current} / ${pages.length}` : ""}</span>
         <span className={ui.spacer} />
         {onEditPages && (

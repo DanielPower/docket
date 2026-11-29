@@ -103,14 +103,14 @@ function Shell() {
       }}
     >
       <header className={styles.topbar}>
-        <span className={styles.brand}>Docket</span>
+        <span className={styles.brand}><img src="/icon.svg" alt="" width={18} height={18} />Docket</span>
         <nav className={styles.nav}>
           <NavLink to="/" className={() => navClass({ isActive: pathname === "/" || pathname.startsWith("/inbox/") })}>
             <span className={styles.navIcon}><Icon name="inbox" /></span>
             <span className={styles.navLabel}>Inbox</span>
             <span className={styles.navCounts}>
               {inbox > 0 && <span className={styles.count}>{inbox}</span>}
-              {processing > 0 && <span className={cx(styles.count, styles.countProcessing)} title="Processing">{processing}…</span>}
+              {processing > 0 && <span className={styles.countProcessing} title={`${processing} processing`}><i className={ui.pulse} />{processing}</span>}
             </span>
           </NavLink>
           <NavLink to="/documents" className={navClass}><span className={styles.navIcon}><Icon name="documents" /></span><span className={styles.navLabel}>Documents</span></NavLink>

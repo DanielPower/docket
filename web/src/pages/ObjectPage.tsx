@@ -174,9 +174,9 @@ export function ObjectPage() {
             {draft.components.map((c, i) => <ComponentChip key={i} componentKey={c.component} catalog={catalog} />)}
           </div>
           <div className={styles.headActions}>
-            <button className={ui.compact} onClick={() => setEditing(true)}>Edit</button>
+            <button onClick={() => setEditing(true)}>Edit</button>
             <details className={ui.menuWrap}>
-              <summary className={cx(ui.button, ui.compact, ui.ghost)}>Merge…</summary>
+              <summary className={ui.button}>Merge…</summary>
               <div className={cx(ui.menu, styles.mergeMenu)}>
                 <label>
                   Same thing as another object? Merge this one into it
@@ -189,7 +189,7 @@ export function ObjectPage() {
               </div>
             </details>
             <details className={ui.menuWrap}>
-              <summary className={cx(ui.button, ui.compact, ui.ghost)} aria-label="More actions">⋯</summary>
+              <summary className={cx(ui.button, ui.ghost)} aria-label="More actions">⋯</summary>
               <div className={ui.menu}>
                 <Link to={`/documents?ref=${id}&status=all`}>Search its documents</Link>
                 <hr />

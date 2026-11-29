@@ -105,33 +105,41 @@ export function DocumentPage() {
     );
   }
 
+  const viewTabs = (
+    <>
+      <div className={ui.segmented} role="group" aria-label="Show">
+        <button className={cx(tab === "preview" && ui.segOn)} onClick={() => setTab("preview")}>Page</button>
+        <button className={cx(tab === "text" && ui.segOn)} onClick={() => setTab("text")}>Text</button>
+      </div>
+      <span className={styles.fileLinks}>
+        {doc.mergeParts ? (
+          <details className={ui.menuWrap}>
+            <summary className={styles.originalMenu}>Original ({doc.mergeParts.length}) ▾</summary>
+            <div className={ui.menu}>
+              <a href={fileUrl(doc.id, "original", true)}>All pages, as merged</a>
+              {doc.mergeParts.map((p, n) => <a key={n} href={partUrl(doc.id, n)} target="_blank" rel="noreferrer">{p.filename} · {p.pages} page{p.pages === 1 ? "" : "s"}</a>)}
+            </div>
+          </details>
+        ) : <a href={fileUrl(doc.id, "original", true)}>Original</a>}
+        {doc.hasArchive && <a href={fileUrl(doc.id, "archive", true, doc.fileVersion)}>Searchable PDF</a>}
+      </span>
+    </>
+  );
+
   return (
     <div className={cx(styles.page, doc.mimeType.startsWith("text/") && styles.textDoc)}>
       <section className={styles.left}>
-        <div className={styles.tabs}>
-          <button className={cx(ui.compact, tab === "preview" && styles.tabOn)} onClick={() => setTab("preview")}>Page</button>
-          <button className={cx(ui.compact, tab === "text" && styles.tabOn)} onClick={() => setTab("text")}>Text</button>
-          <span className={ui.spacer} />
-          {doc.mergeParts ? (
-            <details className={ui.menuWrap}>
-              <summary className={styles.originalMenu}>Original ({doc.mergeParts.length}) ▾</summary>
-              <div className={ui.menu}>
-                <a href={fileUrl(doc.id, "original", true)}>All pages, as merged</a>
-                {doc.mergeParts.map((p, n) => <a key={n} href={partUrl(doc.id, n)} target="_blank" rel="noreferrer">{p.filename} · {p.pages} page{p.pages === 1 ? "" : "s"}</a>)}
-              </div>
-            </details>
-          ) : <a href={fileUrl(doc.id, "original", true)}>Original</a>}
-          {doc.hasArchive && <a href={fileUrl(doc.id, "archive", true, doc.fileVersion)}>Searchable PDF</a>}
-        </div>
+        {!(tab === "preview" && doc.hasArchive) && <div className={ui.bar}>{viewTabs}</div>}
         {tab === "preview" ? (
           <Preview
             doc={doc}
+            toolbarStart={viewTabs}
             pageTools={canEditPages ? { onRotatePage: rotatePage, onEditPages: () => setParams({ pages: "edit" }), busy } : undefined}
           />
         ) : <TextPreview text={doc.content || "(no text)"} />}
       </section>
       <section className={styles.right}>
-        <div className={cx(ui.muted, ui.small)}>
+        <div className={cx(ui.muted, ui.small, styles.meta)}>
           {doc.originalFilename} · {STATUS_LABEL[doc.status]} · added {doc.addedAt.slice(0, 10)}
           {doc.status === "inbox" && <> · <Link to={`/inbox/${doc.id}`}>review in inbox</Link></>}
         </div>
@@ -158,11 +166,11 @@ export function DocumentPage() {
             <div className={styles.head}>
               <div className={ui.grow}>
                 <h2 className={styles.title}>{doc.current.title}</h2>
-                <div className={cx(ui.muted, ui.small)}>{doc.current.documentDate ?? "No date"}</div>
+                <div className={styles.date}>{doc.current.documentDate ?? "No date"}</div>
               </div>
-              <button className={ui.compact} onClick={() => setEditing(true)}>Edit</button>
+              <button onClick={() => setEditing(true)}>Edit</button>
               <details className={ui.menuWrap}>
-                <summary className={cx(ui.button, ui.compact, ui.ghost)} aria-label="More actions">⋯</summary>
+                <summary className={cx(ui.button, ui.ghost)} aria-label="More actions">⋯</summary>
                 <div className={ui.menu}>
                   <button
                     disabled={busy}

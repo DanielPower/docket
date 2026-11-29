@@ -9,11 +9,11 @@ import styles from "./Preview.module.css";
 const PdfViewer = lazy(() => import("./PdfViewer"));
 
 /** Shows a document; `highlight` marks where one of those strings appears (PDFs and text files). */
-export function Preview({ doc, highlight, pageTools }: { doc: DocumentDetail; highlight?: string[] | null; pageTools?: Pick<PdfViewerProps, "onRotatePage" | "onEditPages" | "busy"> }) {
+export function Preview({ doc, highlight, pageTools, toolbarStart }: { doc: DocumentDetail; highlight?: string[] | null; pageTools?: Pick<PdfViewerProps, "onRotatePage" | "onEditPages" | "busy">; toolbarStart?: PdfViewerProps["toolbarStart"] }) {
   if (doc.hasArchive) {
     return (
       <Suspense fallback={<div className={styles.preview} />}>
-        <PdfViewer url={fileUrl(doc.id, "archive", false, doc.fileVersion)} highlight={highlight} {...pageTools} />
+        <PdfViewer url={fileUrl(doc.id, "archive", false, doc.fileVersion)} highlight={highlight} toolbarStart={toolbarStart} {...pageTools} />
       </Suspense>
     );
   }
