@@ -622,7 +622,13 @@ export function InboxPage() {
   return (
     <div className={cx(styles.page, routeId && styles.pageOpen, confirming && picked.size > 0 && styles.pageConfirming)}>
       <aside className={styles.list}>
-        {items.length === 0 && <p className={cx(ui.muted, ui.pad)}>Inbox is empty. Drop files anywhere to add documents.</p>}
+        {items.length === 0 && (
+          <p className={cx(ui.muted, ui.pad)}>
+            Inbox is empty.{" "}
+            <span className={styles.wideOnly}>Drop files anywhere, use Upload, or scan to Docket.</span>
+            <span className={styles.phoneOnly}>Tap + to scan or upload, or share a file to Docket from another app.</span>
+          </p>
+        )}
         {grouped.filter((g) => g.items.length).map((g) => (
           <section key={g.id} aria-label={g.label}>
             <div className={cx(ui.groupHead, styles.groupHead)}>

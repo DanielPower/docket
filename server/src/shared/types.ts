@@ -208,6 +208,8 @@ export interface ObjectSummary {
   /** short "Vehicle: Honda Civic 2019" style description for pickers and the AI */
   summary: string;
   documentCount: number;
+  /** How many other objects link to it (an account linking to a house). Only in the object list. */
+  linkedFromCount?: number;
 }
 
 export interface ObjectDetail extends ObjectSummary {

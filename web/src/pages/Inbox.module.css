@@ -160,3 +160,5 @@
   .suggestActions { grid-column: 2; }
 }
 .errorDetail { margin: var(--s1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2); }
+.phoneOnly { display: none; }
+@media (max-width: 700px) { .wideOnly { display: none; } .phoneOnly { display: inline; } }
