@@ -4,43 +4,87 @@
  * Shared classes live in ui.module.css; everything else in the component's
  * own *.module.css, so class names can't collide across components.
  *
- * Docket is information dense: 13px text, 28px controls, 1px rules between
- * rows rather than gaps between cards. Color is by role: the accent is for
- * actions and selection; green means "creates", amber "changes" or
- * "inferred", red "overdue, failed, or needs an answer". Component colors
- * appear only as small dots, never behind text.
+ * The design system, in one place. Use these tokens; don't add raw values.
+ * - Density: 13px text, 28px controls and label/value rows, 1px rules
+ *   between rows rather than gaps between cards.
+ * - Type: five sizes (--fs-xs..xl), weights 400/500/600. Mono only for
+ *   identifiers, keys and shortcuts.
+ * - Space: 4px grid. Every panel and bar has a 12px gutter (--gutter), every
+ *   bar under the top bar is 36px (--bar-h) so column headers line up.
+ * - Radius: 3px tags and dots, 5px controls, 8px panels, menus and cards.
+ * - Color is by role: accent for actions, selection, links and AI; green
+ *   "creates"; amber "look at this" (needs you, changes, inferred); red
+ *   "something is wrong" (failed, overdue, destructive). Component colors
+ *   appear only as small dots, never behind text.
+ * - Elevation: flat panels with borders; shadows only on things that float.
  */
 :root {
-  --bg: #f3f4f6;
+  /* surfaces: canvas (behind pages) < bg (app) < panel; sunk = wells and hover; raised = menus, sheets */
+  --bg: #f2f3f5;
   --panel: #ffffff;
-  --sunk: #f8f9fa;
-  --border: #e1e3e8;
-  --border-soft: #eceef1;
-  --text: #181b20;
-  --text-2: #3c424b;
-  --muted: #6b7280;
+  --sunk: #f6f7f9;
+  --hover: #f0f2f5;
+  --raised: #ffffff;
+  --canvas: #e3e6eb;
+  --border: #dfe2e7;
+  --border-soft: #ebedf0;
+  /* text: primary, secondary, muted (labels, meta), faint (placeholders, disabled) */
+  --text: #16191e;
+  --text-2: #3a4049;
+  --muted: #69707c;
+  --faint: #9aa1ac;
+  /* roles. accent = actions, selection, links, AI. Nothing else is blue. */
   --accent: #2f5bd3;
+  --accent-text: #2f5bd3;
   --accent-ink: #ffffff;
-  --accent-soft: #e9effc;
-  --danger: #c4321f;
-  --new: #18794e;
-  --new-soft: #e6f4ec;
-  --change: #9a5b00;
-  --change-soft: #fff4e0;
-  --infer: #a86400;
-  --infer-line: #e3a23b;
-  --revised: #2d8a57;
-  --revised-soft: #eaf6ef;
+  --accent-soft: #eaf0fd;
+  /* green = creates. amber = look at this (needs you, changes, inferred). red = wrong (failed, overdue, destructive). */
+  --new: #17784c;
+  --new-soft: #e5f4ec;
+  --change: #965800;
+  --change-soft: #fff3de;
+  --infer: #965800;
+  --infer-line: #e0a03a;
+  --danger: #c2321f;
+  --danger-soft: #fdecea;
+  --revised: #17784c;
+  --revised-soft: #e5f4ec;
+  --meaning: #6d3fc0;
   --highlight: #ffe08a;
-  --canvas: #e1e4e9;
-  --warn-bg: #fff7e6;
-  --error-bg: #fdecec;
-  --radius: 6px;
+  --warn-bg: var(--change-soft);
+  --error-bg: var(--danger-soft);
+  /* merged parts, in order */
+  --part-1: #2f5bd3; --part-2: #c2410c; --part-3: #7c3aed; --part-4: #0f766e;
+  /* overlays over the page canvas (photo editor, "View page") */
+  --scrim: rgb(14 17 22 / .45);
+  --chrome: rgb(22 25 30 / .82);
+  --chrome-ink: #ffffff;
+  --shadow-pop: 0 1px 2px rgb(0 0 0 / .06), 0 8px 24px rgb(0 0 0 / .14);
+  --shadow-page: 0 1px 3px rgb(0 0 0 / .25);
+
+  /* type: five sizes, three weights */
+  --fs-xs: 11px;   /* group labels, tags, counts */
+  --fs-sm: 12px;   /* meta, secondary lines, table headers */
+  --fs-md: 13px;   /* body, values, controls */
+  --fs-lg: 15px;   /* panel titles */
+  --fs-xl: 18px;   /* page titles */
+  /* space: a 4px grid; 12px is the gutter of every panel and bar */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+  --gutter: 12px;
+  /* heights */
+  --topbar-h: 40px;
+  --bar-h: 36px;      /* every bar under the top bar: list headers, viewer toolbars, tabs */
+  --row-h: 28px;      /* label/value rows */
   --control-h: 28px;
+  --control-sm: 24px;
+  /* radius: 3 tags/dots, 5 controls, 8 panels/menus/cards */
+  --r-sm: 3px; --r: 5px; --r-lg: 8px;
+  --radius: var(--r-lg);
+
   --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-family: var(--font);
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -49,42 +93,52 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121418;
-    --panel: #1a1d22;
-    --sunk: #16191d;
-    --border: #2c3037;
-    --border-soft: #24282e;
-    --text: #e6e8eb;
-    --text-2: #c3c8cf;
-    --muted: #8f96a1;
-    --accent: #7aa2ff;
-    --accent-ink: #0f1420;
-    --accent-soft: #1f2a44;
-    --danger: #ff7a66;
-    --new: #5fd197;
-    --new-soft: #173326;
-    --change: #f0b45a;
-    --change-soft: #3a2b12;
-    --infer: #f0b45a;
-    --infer-line: #c88a2d;
-    --revised: #5fd197;
-    --revised-soft: #173326;
+    /* dark: surfaces get lighter as they come forward; hover is lighter than the panel, never darker */
+    --bg: #111317;
+    --panel: #181a1f;
+    --sunk: #1d2026;
+    --hover: #22262d;
+    --raised: #23272e;
+    --canvas: #0b0c0f;
+    --border: #2b2f37;
+    --border-soft: #23272d;
+    --text: #e7e9ec;
+    --text-2: #c2c7cf;
+    --muted: #8d95a1;
+    --faint: #626a75;
+    /* filled buttons keep the same blue with white text; blue text is lighter to read on dark */
+    --accent: #3d68e0;
+    --accent-text: #8fb0ff;
+    --accent-ink: #ffffff;
+    --accent-soft: #1c2740;
+    --new: #5ccf94;
+    --new-soft: #14301f;
+    --change: #eeb259;
+    --change-soft: #35270f;
+    --infer: #eeb259;
+    --infer-line: #b9822c;
+    --danger: #ff7b68;
+    --danger-soft: #3a1c1a;
+    --revised: #5ccf94;
+    --revised-soft: #14301f;
+    --meaning: #b79bff;
     --highlight: #8a6d12;
-    --canvas: #0c0e11;
-    --warn-bg: #3a2f17;
-    --error-bg: #3d1d1d;
+    --part-1: #7aa2ff; --part-2: #fb923c; --part-3: #b79bff; --part-4: #2dd4bf;
+    --scrim: rgb(0 0 0 / .6);
+    --shadow-pop: 0 0 0 1px rgb(255 255 255 / .04), 0 10px 28px rgb(0 0 0 / .5);
+    --shadow-page: 0 1px 3px rgb(0 0 0 / .6);
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--accent-text); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h2, h3, h4 { margin: 0.2em 0 0.4em; line-height: 1.25; }
-h2 { font-size: 18px; }
-h3 { font-size: 14px; }
-h4 { font-size: 13px; }
-mark { background: #fde68a; color: #1c1f24; padding: 0 1px; }
+h1, h2, h3, h4 { margin: 0.2em 0 0.4em; line-height: 1.25; font-weight: 600; }
+h1, h2 { font-size: var(--fs-xl); }
+h3 { font-size: var(--fs-lg); }
+h4 { font-size: var(--fs-md); }
+mark { background: var(--highlight); color: var(--text); padding: 0 1px; }
 :focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
 
 input, select, textarea, button {
@@ -92,7 +146,7 @@ input, select, textarea, button {
   color: inherit;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--r);
   padding: 0 8px;
   min-height: var(--control-h);
 }
@@ -101,11 +155,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb
 input[type="color"] { padding: 2px; width: 44px; height: 28px; }
 input[type="checkbox"], input[type="radio"] { min-height: 0; accent-color: var(--accent); }
 button { cursor: pointer; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
-button:hover:not(:disabled) { border-color: var(--muted); }
+button:hover:not(:disabled) { border-color: var(--faint); background-color: var(--hover); }
+::placeholder { color: var(--faint); }
 button:disabled { opacity: 0.5; cursor: default; }
-label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
-label > input, label > select, label > textarea { color: var(--text); font-size: 13px; }
-kbd { font: 500 10.5px/14px var(--font-mono); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; opacity: 0.75; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+label > input, label > select, label > textarea { color: var(--text); font-size: var(--fs-md); }
+kbd { font: 500 var(--fs-xs)/14px var(--font-mono); border: 1px solid currentColor; border-radius: var(--r-sm); padding: 0 3px; opacity: 0.7; }
 
 /* Touch screens: bigger targets, and 16px inputs so mobile browsers don't zoom in on focus. */
 @media (pointer: coarse) {

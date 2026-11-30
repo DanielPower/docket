@@ -1,12 +1,12 @@
-.picker { position: relative; color: var(--text); font-size: 13px; }
+.picker { position: relative; color: var(--text); font-size: var(--fs-md); }
 .control { position: relative; }
 .control input { width: 100%; padding-right: 28px; }
 .clear { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
 .list {
   position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 6;
   margin: 0; padding: 4px 0; list-style: none; max-height: 260px; overflow-y: auto;
-  background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r);
+  box-shadow: var(--shadow-pop);
   min-width: 220px;
 }
 .row { display: flex; flex-direction: column; padding: 6px 10px; cursor: pointer; }

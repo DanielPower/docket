@@ -1,6 +1,7 @@
 import { sql, type Tx } from "../db.ts";
 import { FIELD_TYPES, type ComponentDef, type ComponentInput, type FieldDef } from "../shared/types.ts";
 import { HttpError } from "../errors.ts";
+import { pickSwatch } from "../shared/swatches.ts";
 
 const KEY_RE = /^[a-z][a-z0-9_]*$/;
 
@@ -75,9 +76,10 @@ export async function createComponent(tx: Tx, input: ComponentInput): Promise<st
   if (errors.length) throw new HttpError(400, errors.join(" "));
   const [existing] = await tx`select id from component_def where key = ${input.key}`;
   if (existing) throw new HttpError(409, `A component with key "${input.key}" already exists.`);
+  const color = input.color ?? pickSwatch((await tx<{ color: string }[]>`select color from component_def`).map((r) => r.color));
   const [row] = await tx<{ id: string }[]>`
     insert into component_def (key, name, description, ai_hint, color)
-    values (${input.key}, ${input.name.trim()}, ${input.description ?? ""}, ${input.aiHint ?? ""}, ${input.color ?? randomColor()})
+    values (${input.key}, ${input.name.trim()}, ${input.description ?? ""}, ${input.aiHint ?? ""}, ${color})
     returning id`;
   let position = 0;
   for (const f of input.fields) {
@@ -143,7 +145,3 @@ export async function deleteComponent(tx: Tx, id: string, force: boolean): Promi
   for (const { entity_id } of affected) await tx`select refresh_document_search(${entity_id})`;
 }
 
-function randomColor(): string {
-  const palette = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#ca8a04", "#db2777", "#4f46e5", "#059669"];
-  return palette[Math.floor(Math.random() * palette.length)];
-}

@@ -1,12 +1,12 @@
 /* PdfViewer.tsx reads --pdf-pad to fit pages to the width. */
 .viewer { --pdf-gap: 12px; --pdf-pad: 12px; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }
-.toolbar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.toolbar { gap: var(--s1); }
 .pageCount { color: var(--muted); font-variant-numeric: tabular-nums; }
 .sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
 /* Quick ↺ ↻ on a page: on hover, or after a tap on touch screens. */
 .pageTools {
   position: absolute; top: 8px; right: 8px; z-index: 2; display: none; gap: 2px; padding: 3px;
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 2px 8px rgb(0 0 0 / .18);
+  background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
 }
 .pageTools button { border-color: transparent; padding: 0; width: 28px; min-height: 28px; justify-content: center; }
 @media (hover: hover) { .page:hover .pageTools { display: flex; } }
@@ -21,10 +21,10 @@
 @media (max-width: 700px) {
   .viewer { --pdf-gap: 6px; --pdf-pad: 0px; }
 }
-.message { color: #e6e8eb; text-align: center; padding: 24px; margin: 0; }
+.message { color: var(--muted); text-align: center; padding: 24px; margin: 0; }
 /* inline-flex so a page zoomed wider than the viewer widens the scroll area instead of being clipped on the left. */
 .pages { display: inline-flex; flex-direction: column; align-items: center; gap: var(--pdf-gap); padding: var(--pdf-pad); min-width: 100%; }
-.page { position: relative; flex-shrink: 0; background: white; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); --scale-round-x: 1px; --scale-round-y: 1px; }
+.page { position: relative; flex-shrink: 0; background: white; box-shadow: var(--shadow-page); --scale-round-x: 1px; --scale-round-y: 1px; }
 .canvas { display: block; width: 100%; height: 100%; }
 
 /* Invisible text over the canvas, for selecting and copying. Adapted from pdfjs-dist/web/pdf_viewer.css. */

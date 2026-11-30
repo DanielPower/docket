@@ -1,13 +1,13 @@
 /* Wide tables scroll sideways instead of squeezing (phones especially). */
 .wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
-.table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.table { border-collapse: collapse; width: 100%; font-size: var(--fs-md); }
 .table th, .table td { padding: 5px 10px; border-bottom: 1px solid var(--border-soft); text-align: left; vertical-align: middle; }
-.table th { font-size: 11.5px; color: var(--muted); font-weight: 600; white-space: nowrap; position: sticky; top: 0; background: var(--sunk); border-bottom-color: var(--border); z-index: 1; }
+.table th { font-size: var(--fs-sm); color: var(--muted); font-weight: 600; white-space: nowrap; position: sticky; top: 0; background: var(--sunk); border-bottom-color: var(--border); z-index: 1; }
 .table tbody tr:hover td { background: var(--sunk); }
 .clickable { cursor: pointer; }
 .selected td, .selected:hover td { background: var(--accent-soft) !important; }
 .selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
-.year td { background: var(--bg) !important; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 4px 10px; }
+.year td { background: var(--bg) !important; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); padding: 4px 10px; }
 .table tfoot td { font-weight: 600; background: var(--sunk); border-top: 1px solid var(--border); border-bottom: none; }
 .num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .unit { font-weight: 400; }

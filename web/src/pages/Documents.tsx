@@ -331,9 +331,9 @@ export function DocumentsPage() {
           <option value="added">Recently added</option>
           <option value="title">Title</option>
         </select>
-        <div className={styles.segmented} role="group" aria-label="View">
-          <button className={cx(ui.compact, view === "table" && styles.segOn)} onClick={() => setView("table")}>Table</button>
-          <button className={cx(ui.compact, view === "cards" && styles.segOn)} onClick={() => setView("cards")}>Cards</button>
+        <div className={ui.segmented} role="group" aria-label="View">
+          <button className={cx(view === "table" && ui.segOn)} onClick={() => setView("table")}>Table</button>
+          <button className={cx(view === "cards" && ui.segOn)} onClick={() => setView("cards")}>Cards</button>
         </div>
         {view === "table" && (
           <details className={ui.menuWrap}>

@@ -1,25 +1,28 @@
 /* The shell is exactly the window's height; pages scroll inside .main (or in their own columns), never the window. */
 .shell { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
-.topbar { flex-shrink: 0; height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 14px; background: var(--panel); border-bottom: 1px solid var(--border); z-index: 5; }
-.brand { font-weight: 700; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; margin-right: 10px; }
-.nav { display: flex; gap: 2px; align-items: center; }
-.navLink { color: var(--text-2); padding: 0 9px; height: 28px; border-radius: 5px; display: inline-flex; align-items: center; gap: 5px; text-decoration: none !important; }
-.navLink:hover { background: var(--sunk); }
-.navLinkActive { background: var(--bg); color: var(--text); font-weight: 600; }
+.topbar { flex-shrink: 0; height: var(--topbar-h); display: flex; align-items: stretch; gap: var(--s1); padding: 0 var(--s2) 0 var(--gutter); background: var(--panel); border-bottom: 1px solid var(--border); z-index: 5; }
+.brand { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: var(--fs-lg); letter-spacing: -.01em; margin-right: var(--s3); }
+.topbar > :not(.nav):not(.brand) { align-self: center; }
+.nav { display: flex; gap: var(--s1); align-items: stretch; }
+.navLink { color: var(--muted); padding: 0 var(--s2); display: inline-flex; align-items: center; gap: 6px; text-decoration: none !important; font-weight: 500; box-shadow: inset 0 -2px transparent; }
+.navLink:hover { color: var(--text); }
+.navLinkActive { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 .navIcon { display: none; }
 .navLabel { white-space: nowrap; }
-.navCounts { display: inline-flex; gap: 3px; }
-.count { font: 600 10.5px/16px var(--font-mono); background: var(--accent); color: var(--accent-ink); border-radius: 8px; padding: 0 5px; }
-.countProcessing { background: var(--muted); color: var(--panel); }
+.navCounts { display: inline-flex; gap: 6px; align-items: center; }
+.count { font: 600 var(--fs-xs)/16px var(--font); background: var(--accent); color: var(--accent-ink); border-radius: var(--r-lg); padding: 0 5px; min-width: 16px; text-align: center; }
+/* processing: a pulsing dot and the number, no pill */
+.countProcessing { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+.countProcessing > i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .addTab { display: none; }
-.searchBox { margin: 0 10px; width: 340px; min-width: 0; justify-content: flex-start; background: var(--sunk); color: var(--muted); font-weight: 400; }
+.searchBox { margin: 0 var(--s3); width: 340px; min-width: 0; justify-content: flex-start; background: var(--sunk); color: var(--muted); font-weight: 400; }
 .searchText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .searchKey { flex-shrink: 0; }
 .aiOff { margin-right: 6px; }
 .actions { display: flex; gap: 6px; align-items: center; }
 .settings { padding: 0 6px; }
 .main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.dropOverlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); border: 3px dashed var(--accent); display: grid; place-items: center; font-size: 22px; font-weight: 600; z-index: 20; pointer-events: none; }
+.dropOverlay { position: fixed; inset: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); border: 3px dashed var(--accent); display: grid; place-items: center; font-size: var(--fs-xl); font-weight: 600; z-index: 20; pointer-events: none; }
 .sheetBackdrop { display: none; }
 @media (max-width: 1000px) {
   .searchBox { width: 40px; flex-shrink: 0; margin: 0 4px; justify-content: center; padding: 0; }
@@ -27,7 +30,7 @@
 }
 /* Phones: the nav becomes a bottom tab bar with a + in the middle; the top bar keeps the brand, search and settings. */
 @media (max-width: 700px) {
-  .topbar { height: auto; min-height: 44px; padding: 0 6px 0 12px; padding-top: env(safe-area-inset-top); }
+  .topbar { height: auto; min-height: 44px; align-items: center; padding: 0 6px 0 12px; padding-top: env(safe-area-inset-top); }
   .actions { display: none; }
   .searchBox { order: 3; border-color: transparent; background: none; color: var(--text-2); }
   .settings { order: 4; }
@@ -36,16 +39,16 @@
     background: var(--panel); border-top: 1px solid var(--border);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .navLink { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; padding: 4px 2px; height: 52px; border-radius: 0; font-size: 11px; text-align: center; position: relative; }
+  .navLink { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 1px; padding: 4px 2px; height: 52px; border-radius: 0; font-size: var(--fs-xs); text-align: center; position: relative; box-shadow: none; }
   .navLink:hover { background: none; }
-  .navLinkActive { color: var(--accent); background: none; }
+  .navLinkActive { color: var(--accent-text); background: none; box-shadow: none; }
   .navIcon { display: block; height: 20px; }
   .navCounts { position: absolute; top: 3px; left: calc(50% + 6px); }
   .addTab { display: flex; flex: 1; align-items: center; justify-content: center; height: 52px; border: none; background: none; padding: 0; }
-  .addTab svg { width: 40px; height: 32px; padding: 5px 9px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); box-sizing: border-box; }
+  .addTab svg { width: 40px; height: 32px; padding: 5px 9px; border-radius: var(--r-lg); background: var(--accent); color: var(--accent-ink); box-sizing: border-box; }
   /* Room for the tab bar under the scrolling content. */
   .main { padding-bottom: calc(52px + env(safe-area-inset-bottom)); }
-  .sheetBackdrop { display: flex; position: fixed; inset: 0; z-index: 30; background: rgb(15 18 24 / .38); align-items: flex-end; }
-  .sheet { width: 100%; background: var(--panel); border-radius: 12px 12px 0 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
-  .sheet > button { justify-content: flex-start; min-height: 44px; font-size: 15px; }
+  .sheetBackdrop { display: flex; position: fixed; inset: 0; z-index: 30; background: var(--scrim); align-items: flex-end; }
+  .sheet { width: 100%; background: var(--raised); border-radius: 12px 12px 0 0; padding: 10px var(--gutter) calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
+  .sheet > button { justify-content: flex-start; min-height: 44px; font-size: var(--fs-lg); }
 }

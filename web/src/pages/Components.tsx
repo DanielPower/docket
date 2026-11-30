@@ -1,3 +1,4 @@
+import { SWATCHES } from "../../../server/src/shared/swatches.ts";
 import { useState } from "react";
 import { api } from "../api";
 import { cleanInput, ComponentDefEditor, emptyComponent, toInput } from "../components/ComponentDefEditor";
@@ -48,7 +49,7 @@ export function ComponentsPage() {
   const generate = async () => {
     await run(async () => {
       const r = await api.generateComponent(prompt);
-      setEditing({ id: null, value: { ...r.component, color: "#2563eb" }, notes: r.notes });
+      setEditing({ id: null, value: { ...r.component, color: r.component.color ?? SWATCHES[0].color }, notes: r.notes });
     });
   };
 
@@ -56,14 +57,13 @@ export function ComponentsPage() {
     <div className={ui.page}>
       <div className={ui.pageHead}>
         <h2>Components</h2>
-        <p className={ui.muted}>
-          Reusable groups of fields. Attach any combination to documents and objects. A component with no fields works as a tag.
-        </p>
+        <p>Reusable groups of fields. Attach any combination to documents and objects. A component with no fields works as a tag.</p>
+        <span className={ui.spacer} />
+        <button className={ui.primary} onClick={() => setEditing({ id: null, value: emptyComponent() })}>New component</button>
       </div>
       <div className={styles.layout}>
         <div className={styles.side}>
           <div className={styles.tools}>
-          <button className={ui.primary} onClick={() => setEditing({ id: null, value: emptyComponent() })}>New component</button>
           {status?.ai && (
             <div className={styles.generate}>
               <textarea

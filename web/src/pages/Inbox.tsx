@@ -42,13 +42,6 @@ const empty = (v: unknown) => v === null || v === undefined || v === "";
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 
-/** "2026-10-28" -> "Oct 28" this year, "2025-10-28" otherwise. */
-function shortDate(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.getFullYear() === new Date().getFullYear() ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : iso;
-}
 
 /** Values that changed between two drafts, by marker path ("c0.paid", "title", "date"), with the old value. */
 function changedPaths(before: Draft, after: Draft): Map<string, DraftValue> {
@@ -621,7 +614,7 @@ export function InboxPage() {
                   ) : <span />}
                   <button className={styles.rowMain} onClick={() => { setConfirming(false); navigate(`/inbox/${i.id}`); }}>
                     <span className={styles.rowTitle}>{d?.title || p?.title || i.title}</span>
-                    <span className={styles.rowDate}>{g.id === "processing" ? "now" : shortDate(d?.documentDate ?? i.documentDate)}</span>
+                    <span className={styles.rowDate}>{g.id === "processing" ? "now" : (d?.documentDate ?? i.documentDate ?? "")}</span>
                     {(t.who || t.amount || d?.components.length || i.parts) ? (
                       <span className={styles.rowSub}>
                         {d && <ComponentDots keys={d.components.map((c) => c.component)} catalog={catalog} />}
@@ -708,7 +701,7 @@ export function InboxPage() {
                         />
                       </span>
                       <span>·</span>
-                      <span>{doc.proposal ? <>Proposed by AI <span className={ui.muted}>({doc.proposal.model})</span></> : "No AI proposal"}</span>
+                      <span title={doc.proposal ? `Proposed by ${doc.proposal.model}` : undefined}>{doc.proposal ? <>AI proposal <span className={ui.muted}>· {doc.proposal.model.replace(/^claude-/, "")}</span></> : "No AI proposal"}</span>
                       <span className={styles.metaFile} title={doc.originalFilename}>· {doc.mergeParts ? doc.mergeParts.map((p) => p.filename).join(" + ") : doc.originalFilename}</span>
                     </div>
                   </header>
@@ -882,7 +875,7 @@ function RowStatus({ doc, t, edited }: { doc: DocumentSummary; t: Triage; edited
   const e = t.effects;
   let body: React.ReactNode;
   if (t.group === "processing") body = <span className={cx(styles.statusMuted, ui.pulse)}>{doc.status === "queued" && doc.error ? "Failed, retrying soon" : STATUS_LABEL[doc.status]}</span>;
-  else if (t.group === "failed") body = <span className={styles.statusAsk}>Couldn’t read · fill in by hand or retry</span>;
+  else if (t.group === "failed") body = <span className={styles.statusFail}>Couldn’t read · fill in by hand or retry</span>;
   else if (t.questions.length) body = <span className={styles.statusAsk}>? {t.questions[0]}{t.questions.length > 1 ? ` (+${t.questions.length - 1})` : ""}</span>;
   else if (e?.creates.length) body = <span className={styles.statusNew}>+ creates {e.creates.join(", ")}</span>;
   else if (e?.updates.length) body = <span className={styles.statusChange}>~ {e.updates[0]}</span>;

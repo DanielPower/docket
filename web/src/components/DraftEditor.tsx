@@ -23,7 +23,7 @@ export function defsFor(catalog: ComponentDef[], draft: Draft): Map<string, Def>
     if (def) m.set(ch.component, { ...withChange(def, ch), changed: true });
   }
   for (const nc of draft.newComponents) {
-    if (!m.has(nc.key)) m.set(nc.key, { ...nc, color: nc.color ?? "#6b7280", isNew: true });
+    if (!m.has(nc.key)) m.set(nc.key, { ...nc, color: nc.color ?? "var(--muted)", isNew: true });
   }
   return m;
 }
@@ -372,7 +372,7 @@ function ComponentList(props: {
         return (
           <section className={styles.component} key={i}>
             <div className={ui.sectionHead}>
-              <Dot color={def?.color ?? "#999"} />
+              <Dot color={def?.color} />
               <span>{def?.name ?? humanizeKey(c.component)}</span>
               {def?.isNew && <span className={ui.tagNew}>new</span>}
               {!def && <span className={ui.tagWarn}>unknown component</span>}

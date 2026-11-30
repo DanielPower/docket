@@ -1,13 +1,13 @@
 /* Fills .main exactly; preview and editor scroll independently. */
-.page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); grid-template-rows: minmax(0, 1fr); }
+.page { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 480px); grid-template-rows: minmax(0, 1fr); }
 /* Text files need a reading width, not half the screen. */
 .textDoc { grid-template-columns: minmax(0, 1fr) minmax(400px, 1fr); }
 .left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.right { border-left: 1px solid var(--border); background: var(--panel); padding: 10px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.tabs { display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--panel); align-items: center; }
-.tabs button { border-color: transparent; background: none; }
-.tabs .tabOn { font-weight: 600; background: var(--bg); }
-.tabs a { margin-left: 10px; font-size: 12px; }
+/* Same panel as the inbox review: 12px gutter, title first, then one meta line. */
+.right { border-left: 1px solid var(--border); background: var(--panel); padding: var(--s3) var(--gutter); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s3); }
+.meta { order: -1; margin-top: calc(-1 * var(--s2)); }
+.right > .head { order: -2; }
+.fileLinks { display: inline-flex; gap: var(--s3); margin: 0 var(--s3); padding-right: var(--s3); border-right: 1px solid var(--border); font-size: var(--fs-sm); }
 @media (max-width: 1000px) { .textDoc { grid-template-columns: 1fr; } }
 @media (max-width: 1000px) {
   .page { flex: none; grid-template-columns: 1fr; grid-template-rows: none; }
@@ -17,8 +17,9 @@
 }
 @media (max-width: 700px) {
   .left { height: 60dvh; }
-  .tabs { flex-wrap: wrap; }
+  .fileLinks { display: none; }
 }
-.head { display: flex; align-items: flex-start; gap: 8px; }
-.title { margin: 0 0 2px; font-size: 18px; }
-.originalMenu { color: var(--accent); cursor: pointer; font-size: 12px; margin-left: 10px; }
+.head { display: flex; align-items: flex-start; gap: var(--s2); }
+.title { margin: 0 0 2px; font-size: var(--fs-xl); }
+.date { color: var(--text-2); }
+.originalMenu { color: var(--accent-text); cursor: pointer; }

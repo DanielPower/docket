@@ -2,6 +2,7 @@ import { cx } from "../cx";
 import { FIELD_TYPES, type ComponentDef, type ComponentInput, type FieldType } from "../types";
 import ui from "../ui.module.css";
 import styles from "./ComponentDefEditor.module.css";
+import { SWATCHES } from "../../../server/src/shared/swatches.ts";
 
 export function slugify(s: string): string {
   const k = s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
@@ -20,7 +21,7 @@ export const TYPE_LABELS: Record<FieldType, string> = {
 };
 
 export function emptyComponent(): ComponentInput {
-  return { key: "", name: "", description: "", aiHint: "", color: "#2563eb", fields: [] };
+  return { key: "", name: "", description: "", aiHint: "", color: SWATCHES[0].color, fields: [] };
 }
 
 /** Edits a component definition (name, guidance for the AI, and its fields). */
@@ -58,11 +59,8 @@ export function ComponentDefEditor(props: {
           Key
           <input value={c.key} onChange={(e) => set({ key: e.target.value })} placeholder="invoice" className={ui.mono} />
         </label>
-        <label>
-          Colour
-          <input type="color" value={c.color ?? "#6b7280"} onChange={(e) => set({ color: e.target.value })} />
-        </label>
       </div>
+      <SwatchPicker value={c.color ?? SWATCHES[0].color} onChange={(color) => set({ color })} />
       <label>
         Description
         <input value={c.description} onChange={(e) => set({ description: e.target.value })} />
@@ -161,4 +159,32 @@ export function cleanInput(c: ComponentInput): ComponentInput {
     ...c,
     fields: c.fields.map((f) => (f.type === "select" ? { ...f, options: { choices: (f.options.choices ?? []).map((x) => x.trim()).filter(Boolean) } } : f)),
   };
+}
+
+/** The preset colours as swatches, plus "Custom" for any other colour (older components keep theirs). */
+function SwatchPicker({ value, onChange }: { value: string; onChange: (color: string) => void }) {
+  const preset = SWATCHES.some((s) => s.color === value.toLowerCase());
+  return (
+    <div className={styles.swatches} role="radiogroup" aria-label="Colour">
+      <span className={styles.swatchLabel}>Colour</span>
+      {SWATCHES.map((s) => (
+        <button
+          key={s.color}
+          type="button"
+          role="radio"
+          aria-checked={s.color === value.toLowerCase()}
+          aria-label={s.name}
+          title={s.name}
+          className={styles.swatch}
+          style={{ background: s.color }}
+          onClick={() => onChange(s.color)}
+        />
+      ))}
+      <label className={cx(styles.custom, !preset && styles.customOn)} title="Any other colour">
+        {!preset && <i className={styles.customDot} style={{ background: value }} />}
+        Custom
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} />
+      </label>
+    </div>
+  );
 }
