@@ -211,6 +211,11 @@ export function InboxPage() {
     api.getDocument(selectedId).then((d) => {
       if (cancelled) return;
       setDoc(d);
+      // The server re-checked the proposal against what was filed since; the list row follows it.
+      if (d.status === "inbox" && d.proposal) {
+        const draft = d.proposal.draft;
+        setItems((list) => list.map((i) => (i.id === d.id && i.proposed ? { ...i, proposed: { ...i.proposed, draft } } : i)));
+      }
       // Edits made earlier win over the stored proposal, unless processing replaced it.
       const kept = ACTIVE.includes(d.status) ? undefined : edits.current.get(d.id);
       if (!kept) edits.current.delete(d.id);
