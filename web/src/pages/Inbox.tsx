@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, thumbUrl } from "../api";
+import { api, fileUrl, thumbUrl } from "../api";
 import { ComponentDots } from "../components/Chip";
 import { defsFor, display, DraftEditor, rankMatches, type ValueMark } from "../components/DraftEditor";
 import { DateInput, quietClass } from "../components/FieldInputs";
@@ -765,10 +765,18 @@ export function InboxPage() {
 
                   {doc.status === "failed" && (
                     <div className={cx(ui.alert, ui.error)}>
-                      <p className={styles.alertText}>Couldn’t read this document: {doc.error}</p>
-                      <p className={cx(styles.alertText, ui.small)}>Fill in the details by hand and file it, or try again.</p>
+                      <p className={styles.alertText}>Couldn’t read this document. {doc.error?.split("\n\n")[0]}</p>
+                      {doc.error?.includes("\n\n") && (
+                        <details className={ui.small}>
+                          <summary className={ui.muted}>Details</summary>
+                          <pre className={styles.errorDetail}>{doc.error.split("\n\n").slice(1).join("\n\n")}</pre>
+                        </details>
+                      )}
+                      <p className={cx(styles.alertText, ui.small)}>Delete it and send it again, or fill in the details by hand and file it as it is.</p>
                       <div className={styles.alertActions}>
+                        <a className={cx(ui.button, ui.compact)} href={fileUrl(doc.id, "original", true)}>Download original</a>
                         <button className={ui.compact} disabled={busy} onClick={() => reanalyze(true)}>Try again</button>
+                        <button className={cx(ui.compact, ui.danger)} disabled={busy} onClick={remove}>Delete</button>
                       </div>
                     </div>
                   )}

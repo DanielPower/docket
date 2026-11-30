@@ -3,7 +3,7 @@ import path from "node:path";
 import { config } from "./config.ts";
 import { sql } from "./db.ts";
 import { aiAvailable, analyzeDocument } from "./services/ai.ts";
-import { MissingToolError, runOcr } from "./services/ocr.ts";
+import { MissingToolError, UnreadableFileError, runOcr } from "./services/ocr.ts";
 import { kickEmbeddings } from "./services/embeddings.ts";
 import { purgeTrash } from "./services/ingest.ts";
 import { basePath } from "./services/pages.ts";
@@ -59,9 +59,10 @@ async function processJob(job: Job, log: (m: string) => void): Promise<void> {
       await sql`select refresh_document_search(${id})`;
     }
   } catch (err) {
-    const msg = (err as Error).message;
-    // A missing program fails the same way every time, so don't retry.
-    const giveUp = err instanceof MissingToolError || job.attempts >= MAX_ATTEMPTS;
+    // The owner sees the message; the tool's own output goes under "Details".
+    const msg = err instanceof UnreadableFileError ? `${err.message}\n\n${err.detail}` : (err as Error).message;
+    // A missing program or a broken file fails the same way every time, so don't retry.
+    const giveUp = err instanceof MissingToolError || err instanceof UnreadableFileError || job.attempts >= MAX_ATTEMPTS;
     const delay = RETRY_DELAYS[Math.min(job.attempts, RETRY_DELAYS.length) - 1];
     log(`OCR failed for ${id} (attempt ${job.attempts}${giveUp ? ", giving up" : `, retrying in ${delay}`}): ${msg}`);
     await sql`

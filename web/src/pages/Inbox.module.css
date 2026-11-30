@@ -159,3 +159,4 @@
   .suggest { grid-template-columns: 32px minmax(0, 1fr); align-items: start; }
   .suggestActions { grid-column: 2; }
 }
+.errorDetail { margin: var(--s1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-2); }
