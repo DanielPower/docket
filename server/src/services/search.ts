@@ -75,7 +75,9 @@ const SUMMARY_COLUMNS = sql`
     'documentDate', d.proposal->'draft'->>'documentDate',
     'components', coalesce((select jsonb_agg(x->>'component') from jsonb_array_elements(d.proposal->'draft'->'components') x), '[]'::jsonb),
     'draft', d.proposal->'draft',
-    'related', d.proposal->'related'
+    -- Only documents that still exist outside the trash.
+    'related', (select jsonb_agg(r) from jsonb_array_elements(coalesce(d.proposal->'related', '[]'::jsonb)) r
+                join document o on o.entity_id::text = r->>'id' and o.status <> 'trashed')
   ) end as proposed`;
 
 type Row_ = Omit<DocumentSummary, "components" | "proposed"> & { components: string[] | null; proposed: DocumentSummary["proposed"] | null; total: number; chunk?: string | null; text_hit?: boolean; meaning_hit?: boolean };

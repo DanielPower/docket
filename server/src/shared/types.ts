@@ -114,6 +114,16 @@ export interface DraftObjectUpdate {
   components: DraftComponent[];
 }
 
+export interface RelatedDocument {
+  id: string;
+  reason: string;
+  kind?: "part_of" | "same_as";
+  /** Its title when the AI saw it, for when it isn't in the inbox list. */
+  title?: string;
+  /** It was already filed when the AI saw it. */
+  filed?: boolean;
+}
+
 export interface Proposal {
   draft: Draft;
   reasoning: string;
@@ -125,8 +135,12 @@ export interface Proposal {
   feedback?: string[];
   /** Proposed new objects that turned out to be existing ones, and why. */
   matched?: string[];
-  /** Other inbox documents the AI thinks are pieces of this one (scanned separately), and why. */
-  related?: Array<{ id: string; reason: string }>;
+  /**
+   * Other documents the AI thinks belong with this one, and why: another piece
+   * of it scanned separately (part_of, inbox only), or another copy of it
+   * (same_as, inbox or filed). Entries without a kind are part_of.
+   */
+  related?: RelatedDocument[];
 }
 
 export type DocumentStatus = "queued" | "ocr" | "analyzing" | "inbox" | "filed" | "failed" | "trashed";

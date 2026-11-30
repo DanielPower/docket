@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, thumbUrl } from "../api";
 import { ComponentDots } from "../components/Chip";
 import { defsFor, display, DraftEditor, rankMatches, type ValueMark } from "../components/DraftEditor";
@@ -25,6 +25,39 @@ function loadDismissed(): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]") as string[]); } catch { return new Set(); }
 }
 const pairKey = (a: string, b: string) => [a, b].sort().join(":");
+
+/** Another copy of an inbox document, as the AI saw it (a photo and a scan of one receipt). */
+interface Copy {
+  id: string;
+  title: string;
+  reason: string;
+  filed: boolean;
+  addedAt?: string;
+  hasThumb: boolean;
+}
+
+/**
+ * Copies of this document the AI found, from either side: its own analysis
+ * (which also sees filed documents) or another inbox document's. Not ones
+ * answered "Not the same", and only documents still outside the trash.
+ */
+function copiesOf(items: DocumentSummary[], id: string, dismissed: Set<string>): Copy[] {
+  const me = items.find((i) => i.id === id);
+  if (!me || me.status !== "inbox") return [];
+  const out = new Map<string, Copy>();
+  for (const r of me.proposed?.related ?? []) {
+    if (r.kind !== "same_as" || dismissed.has(pairKey(id, r.id))) continue;
+    const other = items.find((i) => i.id === r.id);
+    if (!other && !r.filed) continue; // an inbox copy that was filed, deleted or merged since
+    out.set(r.id, { id: r.id, title: other?.proposed?.title ?? r.title ?? "another document", reason: r.reason, filed: !other, addedAt: other?.addedAt, hasThumb: other?.hasThumb ?? true });
+  }
+  for (const other of items) {
+    if (other.id === id || other.status !== "inbox" || out.has(other.id) || dismissed.has(pairKey(id, other.id))) continue;
+    const r = other.proposed?.related?.find((x) => x.id === id && x.kind === "same_as");
+    if (r) out.set(other.id, { id: other.id, title: other.proposed?.title ?? other.title, reason: r.reason, filed: false, addedAt: other.addedAt, hasThumb: other.hasThumb });
+  }
+  return [...out.values()];
+}
 
 /** Documents that can be filed: reviewed proposals, and failed ones filed by hand. */
 const FILEABLE = ["inbox", "failed"];
@@ -82,11 +115,11 @@ export function InboxPage() {
   const dismissed = useRef(new Set<string>());
   /** Merge with…: the document merged into and the others ticked to begin with. */
   const [merging, setMerging] = useState<{ into: string; initial: string[] } | null>(null);
-  /** "Not related" answers to merge suggestions, as sorted id pairs. */
+  /** "Not related" and "Not the same" answers to merge and copy suggestions, as sorted id pairs. */
   const notRelated = useRef(loadDismissed());
   /** Bumped to reload the open document when its file changed without a status change (a merge undone). */
   const [reloadKey, setReloadKey] = useState(0);
-  const [, setVersion] = useState(0);
+  const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
 
   const baseline = (d: DocumentDetail): Draft => d.proposal?.draft ?? d.current;
@@ -150,11 +183,15 @@ export function InboxPage() {
     const m = new Map<string, Triage>();
     for (const i of items) {
       const d = edits.current.get(i.id) ?? i.proposed?.draft;
-      m.set(i.id, triage(i, d, catalog, objects, (t) => dismissed.current.has(`${i.id}:${t}`)));
+      const t = triage(i, d, catalog, objects, (t) => dismissed.current.has(`${i.id}:${t}`));
+      const copies = copiesOf(items, i.id, notRelated.current);
+      if (copies.length && t.group === "ready") t.group = "needs";
+      if (copies.length) t.questions = [copies[0].filed ? "Already filed?" : "Two copies in the inbox?", ...t.questions];
+      m.set(i.id, t);
     }
     return m;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, catalog, objects, draft]);
+  }, [items, catalog, objects, draft, version]);
 
   const grouped = useMemo(() => GROUPS.map((g) => ({ ...g, items: items.filter((i) => triaged.get(i.id)?.group === g.id) })), [items, triaged]);
   /** Review order: what needs you, then what's ready, then what couldn't be read. */
@@ -284,7 +321,8 @@ export function InboxPage() {
       .map((o) => ({ o, best: rankMatches(o, objects).likely[0] }))
       .filter((x) => x.best && !dismissed.current.has(`${doc.id}:${x.o.tempId}`))
     : [];
-  const unanswered = decisions.length > 0;
+  const copies = doc && doc.status === "inbox" ? copiesOf(items, doc.id, notRelated.current) : [];
+  const unanswered = decisions.length > 0 || copies.length > 0;
   const canFile = !!doc && !!draft && FILEABLE.includes(doc.status) && !busy && !revising && !unanswered;
 
   const file = async () => {
@@ -308,6 +346,20 @@ export function InboxPage() {
     if (!doc || !discardOk(ocr ? "Redoing OCR" : "Re-running AI")) return;
     const id = doc.id;
     if (await act(() => api.reanalyze(id, ocr), ocr ? "Re-running OCR and AI…" : "Re-running AI…")) forget(id);
+  };
+
+  /** Keeps the open document and moves another inbox copy of it to the trash. */
+  const trashCopy = async (c: Copy) => {
+    if (await act(() => api.deleteDocument(c.id))) {
+      forget(c.id);
+      toast(`Moved “${c.title}” to the trash`, "info", {
+        label: "Undo",
+        run: async () => {
+          await api.restoreDocument(c.id);
+          await loadList();
+        },
+      });
+    }
   };
 
   const remove = async () => {
@@ -340,7 +392,7 @@ export function InboxPage() {
    * document's analysis may have said so: the one read later sees the earlier one.
    */
   const relatedReason = (a: string, b: string) => {
-    const from = (x: string, y: string) => items.find((i) => i.id === x)?.proposed?.related?.find((r) => r.id === y)?.reason;
+    const from = (x: string, y: string) => items.find((i) => i.id === x)?.proposed?.related?.find((r) => r.id === y && r.kind !== "same_as")?.reason;
     return from(a, b) ?? from(b, a);
   };
   /** Documents the AI says belong with this one, nearest scan first; not ones answered "Not related". */
@@ -735,6 +787,22 @@ export function InboxPage() {
                     </div>
                   )}
 
+                  {copies.map((c) => (
+                    <CopyDecision
+                      key={c.id}
+                      copy={c}
+                      doc={doc}
+                      busy={busy}
+                      onKeepThis={() => trashCopy(c)}
+                      onKeepOther={remove}
+                      onNotSame={() => {
+                        notRelated.current.add(pairKey(doc.id, c.id));
+                        try { localStorage.setItem(DISMISSED_KEY, JSON.stringify([...notRelated.current].slice(-200))); } catch { /* remembered for this visit */ }
+                        bump();
+                      }}
+                    />
+                  ))}
+
                   {doc.status === "inbox" && suggestion && (
                     <div className={styles.suggest}>
                       {suggestion.hasThumb ? <img className={styles.suggestThumb} src={thumbUrl(suggestion.id)} alt="" /> : <span />}
@@ -827,7 +895,7 @@ export function InboxPage() {
                     </form>
                   )}
                   <div className={styles.fileRow}>
-                    <button className={cx(ui.primary, styles.fileBtn)} disabled={!canFile} onClick={file} title={unanswered ? "Answer whether the object is one you already have first" : "Ctrl/⌘ + Enter"}>
+                    <button className={cx(ui.primary, styles.fileBtn)} disabled={!canFile} onClick={file} title={unanswered ? "Answer the question above first" : "Ctrl/⌘ + Enter"}>
                       {unanswered ? "Answer the question above" : <>{fileLabel(draft)} <kbd className={styles.keysHint}>⌘↵</kbd></>}
                     </button>
                     {status?.ai && doc.status === "inbox" && (
@@ -951,6 +1019,37 @@ function Decision(props: {
       <div className={styles.decisionActions}>
         <button className={cx(ui.compact, ui.primary)} onClick={props.onYes}>Yes, link it{adds.length ? ` and add the ${adds.join(", ")}` : ""}</button>
         <button className={ui.compact} onClick={props.onNo}>No, create a new one</button>
+      </div>
+    </div>
+  );
+}
+
+/** "Same document as …?": another copy the AI found, side by side, and what to keep. */
+function CopyDecision(props: { copy: Copy; doc: DocumentDetail; busy: boolean; onKeepThis: () => void; onKeepOther: () => void; onNotSame: () => void }) {
+  const { copy: c, doc } = props;
+  const when = c.addedAt ? `in the inbox, scanned ${scanGap(doc.addedAt, c.addedAt).text}` : "already filed";
+  const href = c.filed ? `/documents/${c.id}` : `/inbox/${c.id}`;
+  return (
+    <div className={styles.decision} role="group" aria-label="A decision for you" data-decision>
+      <div className={styles.question}>
+        <span className={styles.qmark} aria-hidden="true">?</span>
+        <span>Same document as <Link to={href}>“{c.title}”</Link>, {when}?</span>
+      </div>
+      <p className={cx(ui.small, styles.copyReason)}><span className={ui.aiMark}>AI</span> {c.reason}</p>
+      <div className={styles.copyThumbs}>
+        <figure>{doc.hasThumb ? <img src={thumbUrl(doc.id)} alt="" /> : <span />}<figcaption>This one</figcaption></figure>
+        <figure>{c.hasThumb ? <Link to={href}><img src={thumbUrl(c.id)} alt="" /></Link> : <span />}<figcaption>{c.filed ? "Filed" : "Other"}</figcaption></figure>
+      </div>
+      <div className={styles.decisionActions}>
+        {c.filed ? (
+          <button className={cx(ui.compact, ui.primary)} disabled={props.busy} onClick={props.onKeepOther}>Delete this copy</button>
+        ) : (
+          <>
+            <button className={cx(ui.compact, ui.primary)} disabled={props.busy} onClick={props.onKeepThis}>Keep this one</button>
+            <button className={ui.compact} disabled={props.busy} onClick={props.onKeepOther}>Keep the other</button>
+          </>
+        )}
+        <button className={ui.compact} onClick={props.onNotSame}>Not the same</button>
       </div>
     </div>
   );
