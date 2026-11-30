@@ -48,18 +48,6 @@ export function formatValue(v: DraftValue, field: FieldDef, objects: ObjectSumma
 }
 
 /**
- * A date column that reads as a due date ("Due date", "Due") on a document
- * whose yes/no fields aren't Yes (not paid) is overdue once the date passes.
- */
-function overdue(d: DocumentSummary, c: Column, v: DraftValue): boolean {
-  if (c.field.type !== "date" || !/due/i.test(c.field.label) || typeof v !== "string") return false;
-  if (v >= new Date().toISOString().slice(0, 10)) return false;
-  const comp = d.values?.find((x) => x.component === c.component.key);
-  const flags = c.component.fields.filter((f) => f.type === "boolean").map((f) => comp?.values[f.key]);
-  return flags.length > 0 && !flags.some((x) => x === true);
-}
-
-/**
  * Documents as rows with chosen field columns, grouped by year with a
  * subtotal per money column, and a total row for what's shown.
  */
@@ -125,11 +113,9 @@ export function DocumentTable(props: {
                 {columns.map((c) => {
                   const v = valueAt(d, c.path);
                   const text = formatValue(v, c.field, objects);
-                  const late = overdue(d, c, v);
                   return (
-                    <td key={c.path} className={cx(numeric(c) && styles.num, late && styles.overdue)}>
+                    <td key={c.path} className={cx(numeric(c) && styles.num)}>
                       {c.field.type === "ref" && v ? <Link to={`/objects/${v}`}>{text}</Link> : text}
-                      {late && " · overdue"}
                     </td>
                   );
                 })}

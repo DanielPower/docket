@@ -15,4 +15,3 @@
 .title > span { margin-right: 6px; }
 .title a { color: var(--text); }
 .nowrap { white-space: nowrap; }
-.overdue { color: var(--danger); font-weight: 500; white-space: nowrap; }
