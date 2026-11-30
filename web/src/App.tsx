@@ -58,11 +58,15 @@ function Shell() {
       const { results } = await api.upload(files);
       const ok = results.filter((r) => r.id && !r.duplicate && !r.restored).length;
       const restored = results.filter((r) => r.restored).length;
-      const dupes = results.filter((r) => r.duplicate).length;
+      const dupeList = results.filter((r) => r.duplicate && r.id);
+      const dupes = dupeList.length;
       for (const r of results.filter((r) => r.error)) toast(`${r.filename}: ${r.error}`, "error");
       if (ok) toast(`Uploaded ${ok} file${ok > 1 ? "s" : ""}; processing…`);
       if (restored) toast(`${restored} file${restored > 1 ? "s were" : " was"} in the trash and ${restored > 1 ? "have" : "has"} been restored.`);
-      if (dupes) toast(`${dupes} file${dupes > 1 ? "s were" : " was"} already in the archive.`);
+      if (dupes === 1) {
+        const d = dupeList[0];
+        toast(`${d.filename} was already in the archive.`, "info", { label: "Open", run: () => navigate(`/documents/${d.id}`) });
+      } else if (dupes) toast(`${dupes} files were already in the archive.`);
       await refresh();
       if (ok) navigate("/");
     } catch (e) {

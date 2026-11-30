@@ -1,9 +1,9 @@
 import { adoptExistingComponents } from "../shared/catalogComponents.ts";
 import type { Tx } from "../db.ts";
 import { HttpError } from "../errors.ts";
-import type { ComponentDef, Draft, DraftComponent, DraftObjectUpdate, DraftValue } from "../shared/types.ts";
+import type { ComponentDef, Draft, DraftComponent, DraftObjectUpdate, DraftValue, FieldDef } from "../shared/types.ts";
 import { componentsByKey } from "./components.ts";
-import { loadComponents } from "./entities.ts";
+import { loadComponents, refTitles } from "./entities.ts";
 import { formatValue, isUuid, normalizeIdentifier } from "./values.ts";
 
 export { normalizeIdentifier };
@@ -122,6 +122,12 @@ export async function reconcileDraft(tx: Tx, input: Draft, sameAs: Record<string
 
     // What the proposed object knows that the existing one doesn't.
     const existing = (await loadComponents(tx, [match.id])).get(match.id) ?? [];
+    // Values as the owner knows them: object titles, not ids or temporary names.
+    const titles = await refTitles(tx, existing.flatMap((x) => Object.values(x.values)).filter((v): v is string => typeof v === "string" && isUuid(v)));
+    const proposedTitle = (v: DraftValue) =>
+      typeof v === "string" && v.startsWith("new:") ? draft.newObjects.find((x) => `new:${x.tempId}` === v)?.title : undefined;
+    const show = (field: FieldDef | undefined, v: DraftValue) =>
+      proposedTitle(v) ?? (field ? formatValue(field, v, titles) : String(v));
     const fills: DraftComponent[] = [];
     const added: string[] = [];
     const conflicts: string[] = [];
@@ -136,9 +142,10 @@ export async function reconcileDraft(tx: Tx, input: Draft, sameAs: Record<string
         const current = have?.values[k];
         if (isEmpty(current)) {
           values[k] = v;
-          added.push(`${label} ${field ? formatValue(field, v) : String(v)}`);
-        } else if (normalizeIdentifier(current!) !== normalizeIdentifier(v) && String(current) !== String(v)) {
-          conflicts.push(`${label} (has "${String(current)}", this document says "${String(v)}")`);
+          added.push(`${label} ${show(field, v)}`);
+        } else if (normalizeIdentifier(current!) !== normalizeIdentifier(v) && String(current) !== String(v) && show(field, current!) !== show(field, v)) {
+          // A link to a proposed object with the same name as the one already linked is the same thing, not a conflict.
+          conflicts.push(`${label} (has "${show(field, current!)}", this document says "${show(field, v)}")`);
         }
       }
       if (Object.keys(values).length) fills.push({ component: c.component, values });

@@ -145,3 +145,9 @@ test("component changes survive a round trip through the model's format", () => 
   const again = toDraft({ ...draftToAnalysis(first), reasoning: "" }, loanCatalog, new Set([LOC]), { allowComponentChanges: true }).draft;
   assert.deepEqual(again.componentChanges, first.componentChanges);
 });
+
+test("amounts with cents are found in OCR text, in the usual formats", async () => {
+  const { amountsIn } = await import("../src/services/ai.ts");
+  const text = "Rx 778231 Amoxicillin 14.29\nTOTAL $1,684.00  HST 77.77\nDate 2025-11-28 13:58\nMontant 1 684,00\nqty 2 x 0.50";
+  assert.deepEqual(amountsIn(text).sort((a, b) => a - b), [14.29, 77.77, 1684]);
+});

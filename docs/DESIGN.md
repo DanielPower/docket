@@ -81,7 +81,7 @@ Roles. Nothing else gets these colours:
 | Accent | `--accent`, `--accent-text`, `--accent-soft` | actions, selection, links, AI |
 | Creates | `--new`, `--new-soft` | new objects and components, "+" effects |
 | Look at this | `--change`, `--change-soft`, `--infer`, `--infer-line` | needs you, changes to existing things, inferred values |
-| Wrong | `--danger`, `--danger-soft` | couldn't read, overdue, destructive actions, required marks |
+| Wrong | `--danger`, `--danger-soft` | couldn't read, destructive actions, required marks |
 
 - Filled buttons use `--accent` with `--accent-ink`. Blue text (links, link
   buttons) uses `--accent-text`, which is lighter in dark mode.

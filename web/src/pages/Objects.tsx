@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type DuplicateGroup } from "../api";
+import type { ObjectSummary } from "../types";
 import { cx } from "../cx";
 import { useAppData } from "../data";
 import ui from "../ui.module.css";
@@ -50,7 +51,7 @@ export function ObjectsPage() {
                 <span className={styles.title}>{o.title}</span>
                 <span className={cx(ui.small, ui.muted, styles.summary)}>{o.summary.replace(/^[^:]+:\s*/, "") || "no details"}</span>
                 <ComponentDots keys={o.components} catalog={catalog} />
-                <span className={cx(ui.small, ui.muted, styles.count)}>{o.documentCount} doc{o.documentCount === 1 ? "" : "s"}</span>
+                <span className={cx(ui.small, ui.muted, styles.count)}>{usage(o)}</span>
               </Link>
             ))}
           </div>
@@ -59,6 +60,12 @@ export function ObjectsPage() {
       {!shown.length && <p className={ui.muted}>No objects yet. They're created from the inbox when the AI spots one, or here.</p>}
     </div>
   );
+}
+
+/** "3 docs", or "linked from 1 object" for one that only other objects point at. */
+function usage(o: ObjectSummary): string {
+  if (!o.documentCount && o.linkedFromCount) return `linked from ${o.linkedFromCount} object${o.linkedFromCount === 1 ? "" : "s"}`;
+  return `${o.documentCount} doc${o.documentCount === 1 ? "" : "s"}`;
 }
 
 /** One group of likely duplicates: pick the object to keep, merge the rest into it. */

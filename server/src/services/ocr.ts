@@ -16,6 +16,26 @@ const INSTALL_HINT: Record<string, string> = {
 /** A required program isn't installed. Retrying can't help, so the worker fails the document at once. */
 export class MissingToolError extends Error {}
 
+/**
+ * The file itself can't be read (damaged, cut off, not really a PDF). Retrying
+ * can't help either. The message is for the owner; `detail` is the tool's output.
+ */
+export class UnreadableFileError extends Error {
+  detail: string;
+  constructor(message: string, detail: string) {
+    super(message);
+    this.detail = detail;
+  }
+}
+
+const UNREADABLE = "This file isn't a readable PDF or image. It may be damaged, or it was cut off while it was being sent.";
+
+/** The last lines of a tool's error output, without our own paths in them. */
+function toolDetail(err: unknown): string {
+  const e = err as { stderr?: string; message: string };
+  return (e.stderr || e.message).trim().split("\n").slice(-5).join("\n").replace(new RegExp(config.dataDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/?", "g"), "");
+}
+
 function missingToolMessage(bin: string): string {
   const name = path.basename(bin);
   return `${bin} is not installed or not on the PATH. ${INSTALL_HINT[name] ?? ""}`.trim();
@@ -106,16 +126,25 @@ export async function ocrPdf(input: string, output: string, opts: { rotatePages:
     if (err instanceof MissingToolError) throw err;
     const e = err as { code?: number | string; stderr?: string; message: string };
     // ocrmypdf exit codes: 2 bad input, 8 encrypted PDF, 6 "already has text" (not raised with --skip-text)
-    const detail = (e.stderr || e.message).trim().split("\n").slice(-5).join("\n");
-    if (e.code === 8) throw new Error("The PDF is encrypted; decrypt it and upload again.");
+    const detail = toolDetail(err);
+    if (e.code === 8) throw new UnreadableFileError("The PDF is encrypted; decrypt it and upload again.", detail);
+    if (e.code === 2) throw new UnreadableFileError(UNREADABLE, detail);
     throw new Error(`OCR failed (exit ${e.code}): ${detail}`);
   }
 }
 
 /** The text of a searchable PDF and its page count. */
 export async function extractText(pdf: string): Promise<{ content: string; pageCount: number | null }> {
-  const { stdout: text } = await run("pdftotext", ["-layout", "-enc", "UTF-8", pdf, "-"], { maxBuffer: 256 * 1024 * 1024 });
-  const { stdout: info } = await run("pdfinfo", [pdf]);
+  let text: string, info: string;
+  try {
+    ({ stdout: text } = await run("pdftotext", ["-layout", "-enc", "UTF-8", pdf, "-"], { maxBuffer: 256 * 1024 * 1024 }));
+    ({ stdout: info } = await run("pdfinfo", [pdf]));
+  } catch (err) {
+    if (err instanceof MissingToolError) throw err;
+    // Poppler reports a broken file as "Syntax Error" (and exits 1); anything else may be passing.
+    if (/Syntax Error|Couldn't read xref|May not be a PDF file/i.test(toolDetail(err))) throw new UnreadableFileError(UNREADABLE, toolDetail(err));
+    throw err;
+  }
   const pages = /^Pages:\s+(\d+)/m.exec(info);
   return { content: cleanText(text), pageCount: pages ? Number(pages[1]) : null };
 }

@@ -14,7 +14,7 @@
  * - Radius: 3px tags and dots, 5px controls, 8px panels, menus and cards.
  * - Color is by role: accent for actions, selection, links and AI; green
  *   "creates"; amber "look at this" (needs you, changes, inferred); red
- *   "something is wrong" (failed, overdue, destructive). Component colors
+ *   "something is wrong" (failed, destructive). Component colors
  *   appear only as small dots, never behind text.
  * - Elevation: flat panels with borders; shadows only on things that float.
  */
@@ -38,7 +38,7 @@
   --accent-text: #2f5bd3;
   --accent-ink: #ffffff;
   --accent-soft: #eaf0fd;
-  /* green = creates. amber = look at this (needs you, changes, inferred). red = wrong (failed, overdue, destructive). */
+  /* green = creates. amber = look at this (needs you, changes, inferred). red = wrong (failed, destructive). */
   --new: #17784c;
   --new-soft: #e5f4ec;
   --change: #965800;

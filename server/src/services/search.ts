@@ -62,12 +62,17 @@ async function filterConditions(p: SearchParams): Promise<{ where: Frag }> {
 }
 
 const SUMMARY_COLUMNS = sql`
-  e.id, e.title, d.status, d.original_filename as "originalFilename", d.mime_type as "mimeType",
+  e.id,
+  -- An unfiled document's title is its filename until filed; in the trash, show the title the AI proposed.
+  case when d.status = 'trashed' and d.trashed_from <> 'filed' and coalesce(d.proposal->'draft'->>'title', '') <> ''
+       then d.proposal->'draft'->>'title' else e.title end as title,
+  d.status, d.original_filename as "originalFilename", d.mime_type as "mimeType",
   d.document_date as "documentDate", d.added_at as "addedAt", d.page_count as "pageCount",
   d.thumb_path is not null as "hasThumb", d.error,
   (d.status = 'inbox' and btrim(d.content) = '') as "noText",
   jsonb_array_length(d.merge_parts) as "parts",
-  (select m.title from entity m where m.id = d.merged_into) as "mergedInto",
+  (select coalesce(case when md.status <> 'filed' then nullif(md.proposal->'draft'->>'title', '') end, m.title)
+     from entity m join document md on md.entity_id = m.id where m.id = d.merged_into) as "mergedInto",
   (select array_agg(cd.key order by ci.position) from component_instance ci join component_def cd on cd.id = ci.component_id
     where ci.entity_id = e.id) as components,
   case when d.status = 'inbox' and d.proposal is not null then jsonb_build_object(
@@ -75,7 +80,9 @@ const SUMMARY_COLUMNS = sql`
     'documentDate', d.proposal->'draft'->>'documentDate',
     'components', coalesce((select jsonb_agg(x->>'component') from jsonb_array_elements(d.proposal->'draft'->'components') x), '[]'::jsonb),
     'draft', d.proposal->'draft',
-    'related', d.proposal->'related'
+    -- Only documents that still exist outside the trash.
+    'related', (select jsonb_agg(r) from jsonb_array_elements(coalesce(d.proposal->'related', '[]'::jsonb)) r
+                join document o on o.entity_id::text = r->>'id' and o.status <> 'trashed')
   ) end as proposed`;
 
 type Row_ = Omit<DocumentSummary, "components" | "proposed"> & { components: string[] | null; proposed: DocumentSummary["proposed"] | null; total: number; chunk?: string | null; text_hit?: boolean; meaning_hit?: boolean };

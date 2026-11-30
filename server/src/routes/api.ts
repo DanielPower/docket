@@ -368,11 +368,14 @@ export async function apiRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------- objects
   app.get("/api/objects", async (req): Promise<ObjectSummary[]> => {
     const { q, component } = req.query as { q?: string; component?: string };
-    const rows = await sql<{ id: string; title: string; notes: string; document_count: number }[]>`
+    const rows = await sql<{ id: string; title: string; notes: string; document_count: number; object_count: number }[]>`
       select e.id, e.title, e.notes,
         (select count(distinct ci.entity_id)::int from field_value fv join component_instance ci on ci.id = fv.instance_id
             join document cd on cd.entity_id = ci.entity_id and cd.status <> 'trashed'
-          where fv.value_ref = e.id) as document_count
+          where fv.value_ref = e.id) as document_count,
+        (select count(distinct ci.entity_id)::int from field_value fv join component_instance ci on ci.id = fv.instance_id
+            join entity oe on oe.id = ci.entity_id and oe.kind = 'object'
+          where fv.value_ref = e.id) as object_count
       from entity e
       where e.kind = 'object'
         ${q ? sql`and e.title ilike ${"%" + q + "%"}` : sql``}
@@ -388,6 +391,7 @@ export async function apiRoutes(app: FastifyInstance) {
       title: r.title,
       notes: r.notes,
       documentCount: r.document_count,
+      linkedFromCount: r.object_count,
       components: (comps.get(r.id) ?? []).map((c) => c.component),
       summary: describeComponents(comps.get(r.id) ?? [], catalog, titles),
     }));

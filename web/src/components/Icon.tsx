@@ -5,7 +5,8 @@ const PATHS: Record<string, string> = {
   objects: "M10 2.5 16.5 6v8L10 17.5 3.5 14V6L10 2.5ZM3.5 6 10 9.5 16.5 6M10 9.5v8",
   ask: "M4 4.5h12a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1ZM7 8.5h6M7 11h4",
   search: "M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11ZM12.5 12.5l4.5 4.5",
-  settings: "M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4",
+  // Sliders, not a cog: at 16px a cog with spokes reads as a sun (a theme switch).
+  settings: "M3 5.5h8M15 5.5h2M3 10h2M9 10h8M3 14.5h10M17 14.5h0M13 4v3M7 8.5v3M15 13v3",
   plus: "M10 4v12M4 10h12",
   camera: "M3 6.5h3l1.5-2h5L14 6.5h3v9.5H3V6.5ZM10 13.5a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6Z",
   upload: "M10 13V3.5M6 7.5l4-4 4 4M3.5 13.5V16h13v-2.5",

@@ -96,11 +96,14 @@ export const AnalysisSchema = z.object({
   related_documents: z
     .array(
       z.object({
-        document_id: z.string().describe("Id of one of the nearby documents"),
+        document_id: z.string().describe("Id of one of the other documents listed"),
+        relation: z
+          .enum(["part_of", "same_document"])
+          .describe("part_of: another piece of this paper document, scanned separately. same_document: another copy of this very document (a photo and a scan of one receipt)"),
         reason: z.string().describe("Short, checkable reason for the owner, e.g. \"Debit receipt for this invoice (same total, 411.07)\""),
       }),
     )
-    .describe("Nearby documents that are other pieces of this same document. Empty if none, or if no nearby documents were listed."),
+    .describe("Other listed documents that are pieces or copies of this one. Empty if none, or if no other documents were listed."),
   reasoning: z.string().describe("Two to five sentences for the human reviewer: what this is and why these components"),
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
@@ -212,7 +215,7 @@ export async function analyzeDocument(docId: string, revision?: Revision): Promi
   const catalog = new Map(components.map((c) => [c.key, c]));
   const objects = await objectsForPrompt(catalog);
   const examples = await similarExamples(docId, doc.content, catalog);
-  const nearby = await nearbyDocuments(docId);
+  const nearby = await nearbyDocuments(docId, doc.content);
 
   let content = doc.content;
   let truncationNote = "";
@@ -282,11 +285,15 @@ export async function analyzeDocument(docId: string, revision?: Revision): Promi
     const colors = new Map(revision.draft.newComponents.map((c) => [c.key, c.color]));
     for (const nc of draft.newComponents) nc.color ??= colors.get(nc.key);
   }
-  // Only documents that were offered can be named, once each.
-  const offered = new Set(nearby.map((n) => n.id));
+  // Only documents that were offered can be named, once each; only inbox documents can be merged.
+  const offered = new Map(nearby.map((n) => [n.id, n]));
   const related = parsed.related_documents
     .filter((r, i, all) => offered.has(r.document_id) && all.findIndex((x) => x.document_id === r.document_id) === i)
-    .map((r) => ({ id: r.document_id, reason: r.reason.trim() }));
+    .filter((r) => r.relation === "same_document" || offered.get(r.document_id)!.status === "inbox")
+    .map((r) => {
+      const n = offered.get(r.document_id)!;
+      return { id: r.document_id, reason: r.reason.trim(), kind: r.relation === "same_document" ? ("same_as" as const) : ("part_of" as const), title: n.title ?? n.filename, filed: n.status === "filed" };
+    });
   return {
     draft,
     reasoning: parsed.reasoning,
@@ -304,44 +311,109 @@ const NEARBY_MINUTES = 10;
 
 interface Nearby {
   id: string;
+  status: "inbox" | "filed";
   filename: string;
   minutes: number;
   pages: number | null;
   title: string | null;
+  date: string | null;
   text: string;
+  /** Amounts it shares with this document's text, when that's why it's listed. */
+  amounts: string[];
+}
+
+/** Amounts written with cents ("26.28", "1,684.00") in a document's text, as numbers. */
+export function amountsIn(text: string): number[] {
+  const out = new Set<number>();
+  for (const m of text.matchAll(/(?<![\d.,])(\d{1,3}(?:[,\u00a0 ]\d{3})+|\d+)[.,](\d{2})(?![\d])/g)) {
+    const n = Number(`${m[1].replace(/[,\u00a0 ]/g, "")}.${m[2]}`);
+    if (n >= 1) out.add(n);
+  }
+  return [...out].slice(0, 40);
 }
 
 /**
- * Inbox documents that arrived around the same time as this one and have been
- * read. A document is sometimes scanned in pieces (an invoice and its debit
- * receipt don't go through the feeder together); the model says which belong.
+ * Other documents the model is shown, so it can say which belong with this one:
+ * - inbox documents that arrived within NEARBY_MINUTES (a document is sometimes
+ *   scanned in pieces: an invoice and its debit receipt don't go through the
+ *   feeder together), and
+ * - inbox or filed documents with an amount that appears in this one's text
+ *   (the same receipt photographed at the till and scanned weeks later).
  * Documents merged into another are in the trash, so they're never offered.
  */
-async function nearbyDocuments(docId: string): Promise<Nearby[]> {
-  const rows = await sql<{ id: string; original_filename: string; seconds: number; page_count: number | null; title: string | null; text: string }[]>`
-    select d.entity_id as id, d.original_filename, extract(epoch from d.added_at - me.added_at)::float as seconds,
-           d.page_count, d.proposal->'draft'->>'title' as title, left(d.content, 700) as text
-    from document d, document me
+async function nearbyDocuments(docId: string, content: string): Promise<Nearby[]> {
+  type Row = { id: string; status: "inbox" | "filed"; original_filename: string; seconds: number; page_count: number | null; title: string | null; date: string | null; text: string; amounts: string[] | null };
+  const cols = sql`
+    d.entity_id as id, case when d.status = 'filed' then 'filed' else 'inbox' end as status, d.original_filename,
+    extract(epoch from d.added_at - me.added_at)::float as seconds, d.page_count,
+    coalesce(case when d.status = 'filed' then e.title end, d.proposal->'draft'->>'title') as title,
+    coalesce(d.document_date::text, d.proposal->'draft'->>'documentDate') as date, left(d.content, 700) as text`;
+  const near = await sql<Row[]>`
+    select ${cols}, null as amounts
+    from document d join entity e on e.id = d.entity_id, document me
     where me.entity_id = ${docId} and d.entity_id <> me.entity_id
       and d.status in ('inbox', 'analyzing') and btrim(d.content) <> ''
       and d.added_at between me.added_at - make_interval(mins => ${NEARBY_MINUTES}) and me.added_at + make_interval(mins => ${NEARBY_MINUTES})
     order by abs(extract(epoch from d.added_at - me.added_at))
     limit 6`;
-  return rows.map((r) => ({ id: r.id, filename: r.original_filename, minutes: Math.round(r.seconds / 6) / 10, pages: r.page_count, title: r.title, text: r.text }));
+  const amounts = amountsIn(content);
+  const same = amounts.length
+    ? await sql<Row[]>`
+      with found as (
+        -- filed: any number field equal to an amount in the text
+        select ci.entity_id as id, fv.value_number as n
+        from field_value fv join component_instance ci on ci.id = fv.instance_id
+        where fv.value_number = any(${amounts}::numeric[])
+        union
+        -- inbox: any number in the proposal
+        select d.entity_id, (kv.value #>> '{}')::numeric
+        from document d, jsonb_array_elements(d.proposal->'draft'->'components') c, jsonb_each(c->'values') kv
+        where d.status = 'inbox' and jsonb_typeof(kv.value) = 'number' and (kv.value #>> '{}')::numeric = any(${amounts}::numeric[])
+      )
+      select ${cols}, array_agg(distinct f.n::text) as amounts
+      from found f join document d on d.entity_id = f.id join entity e on e.id = d.entity_id, document me
+      where me.entity_id = ${docId} and d.entity_id <> me.entity_id
+        and d.status in ('inbox', 'analyzing', 'filed') and btrim(d.content) <> ''
+        and d.added_at > me.added_at - interval '400 days'
+      group by d.entity_id, e.title, me.added_at
+      -- Several shared amounts (total and tax) first, then the nearest in time.
+      order by count(distinct f.n) desc, abs(extract(epoch from d.added_at - me.added_at))
+      limit 4`
+    : [];
+  const byId = new Map<string, Row>();
+  for (const r of [...near, ...same]) byId.set(r.id, { ...r, amounts: [...(byId.get(r.id)?.amounts ?? []), ...(r.amounts ?? [])] });
+  return [...byId.values()].map((r) => ({
+    id: r.id, status: r.status, filename: r.original_filename, minutes: Math.round(r.seconds / 6) / 10, pages: r.page_count,
+    title: r.title, date: r.date, text: r.text, amounts: r.amounts ?? [],
+  }));
 }
 
 function nearbyRequest(nearby: Nearby[]): string {
-  const when = (m: number) => (Math.abs(m) < 1 ? "within a minute of this one" : `${Math.abs(m)} min ${m < 0 ? "before" : "after"} this one`);
+  const when = (m: number) =>
+    Math.abs(m) < 1 ? "within a minute of this one"
+    : Math.abs(m) < 120 ? `${Math.round(Math.abs(m))} min ${m < 0 ? "before" : "after"} this one`
+    : `${Math.round(Math.abs(m) / 1440) || 1} day(s) ${m < 0 ? "before" : "after"} this one`;
   return [
-    "\nThese other documents arrived around the same time and were scanned separately:",
-    `<nearby_documents>\n${JSON.stringify(
-      nearby.map((n) => ({ document_id: n.id, filename: n.filename, arrived: when(n.minutes), pages: n.pages, ...(n.title ? { proposed_title: n.title } : {}), text_start: n.text })),
+    "\nThese other documents might belong with this one: some arrived around the same time, some share an amount with it.",
+    `<other_documents>\n${JSON.stringify(
+      nearby.map((n) => ({
+        document_id: n.id,
+        status: n.status,
+        filename: n.filename,
+        arrived: when(n.minutes),
+        pages: n.pages,
+        ...(n.title ? { title: n.title } : {}),
+        ...(n.date ? { date: n.date } : {}),
+        ...(n.amounts.length ? { shares_amounts: n.amounts.map(Number) } : {}),
+        text_start: n.text,
+      })),
       null,
       2,
-    )}\n</nearby_documents>`,
-    "A paper document is sometimes scanned in pieces: a receipt or payment slip that goes with an invoice, a page fed separately, a form and its attachment, the back of a sheet. " +
-      "In related_documents, list only nearby documents that are other pieces of this same document, with a short reason the owner can check. " +
-      "Separate documents that merely look alike (two bills from one vendor, consecutive statements) are not pieces, and neither is a second copy of the same page. When unsure, leave it out. " +
+    )}\n</other_documents>`,
+    "List in related_documents only those that clearly belong with this one:\n" +
+      "- part_of (inbox documents only): another piece of the same paper document, scanned separately. A receipt or payment slip that goes with an invoice, a page fed separately, a form and its attachment, the back of a sheet.\n" +
+      "- same_document: another copy of this very document, such as a phone photo and a scan of one receipt, or the same letter scanned twice. The text may differ because OCR read them differently, but it's the same paper: same issuer, date, amounts and reference numbers.\n" +
+      "Separate documents that merely look alike are neither: two bills from one vendor, consecutive statements, a recurring charge of the same amount. Give a short reason the owner can check. When unsure, leave it out. " +
       "Propose this document's own title, date and components as usual, from its own text.",
   ].join("\n");
 }
