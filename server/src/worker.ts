@@ -6,6 +6,7 @@ import { aiAvailable, analyzeDocument } from "./services/ai.ts";
 import { MissingToolError, UnreadableFileError, runOcr } from "./services/ocr.ts";
 import { kickEmbeddings } from "./services/embeddings.ts";
 import { purgeTrash } from "./services/ingest.ts";
+import { chatConfig } from "./services/settings.ts";
 import { basePath } from "./services/pages.ts";
 
 const MAX_ATTEMPTS = 3;
@@ -87,7 +88,8 @@ async function processJob(job: Job, log: (m: string) => void): Promise<void> {
       log(`${proposalError} (${id})`);
     }
   } else {
-    proposalError = config.ai.enabled ? "AI is not configured (set ANTHROPIC_API_KEY)." : null;
+    // AI is off until a language model is set up in Settings: nothing to report per document.
+    proposalError = null;
   }
   await sql`update document set status = 'inbox', locked_at = null, attempts = 0, error = ${proposalError} where entity_id = ${id} and status in ('ocr', 'analyzing')`;
   // Also covers documents that skipped the AI step.
@@ -143,5 +145,5 @@ export function startWorker(log: (m: string) => void): void {
 
   sql.listen("docket_jobs", () => wake?.()).catch((err) => log(`listen failed: ${err.message}`));
   void loop();
-  log(`worker started (concurrency ${config.workerConcurrency}, AI ${aiAvailable() ? `on: ${config.ai.model}` : "off"})`);
+  log(`worker started (concurrency ${config.workerConcurrency}, AI ${aiAvailable() ? `on: ${chatConfig()?.model}` : "off"})`);
 }

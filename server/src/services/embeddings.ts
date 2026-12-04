@@ -1,10 +1,12 @@
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
 import { chunkText } from "./chunking.ts";
+import { apiError, authHeaders } from "./llm.ts";
+import { embeddingConfig, onSettingsChange, type EmbeddingConfig } from "./settings.ts";
 
 /**
  * Semantic search: documents are split into chunks, each chunk is embedded by
- * an OpenAI-compatible embeddings API (llama-swap in the homelab), and vectors
+ * an OpenAI-compatible embeddings API (set up in Settings), and vectors
  * are stored with pgvector. Everything here degrades gracefully: when the API
  * or the extension is missing, semantic search is off and the rest works.
  */
@@ -22,7 +24,7 @@ interface State {
 const state: State = { available: false, reason: "not initialized", dims: 0, retrying: false, lastError: null };
 
 export interface SemanticStatus {
-  /** EMBEDDING_URL is set. When false, semantic search is off on purpose. */
+  /** An embedding model is set up. When false, semantic search is off on purpose. */
   configured: boolean;
   available: boolean;
   /** Why semantic search is off; empty when it's on. */
@@ -35,21 +37,21 @@ export interface SemanticStatus {
 }
 
 export async function semanticStatus(): Promise<SemanticStatus> {
-  const configured = !!config.embeddings.url;
+  const cfg = embeddingConfig();
   let pending = 0;
-  if (configured) {
+  if (cfg) {
     const [row] = await sql<{ n: number }[]>`
       select count(*)::int as n from document
       where status in ('analyzing', 'inbox', 'filed')
-        and embedded_model is distinct from ${config.embeddings.model}`;
+        and embedded_model is distinct from ${cfg.model}`;
     pending = row.n;
   }
   return {
-    configured,
+    configured: !!cfg,
     available: state.available,
     reason: state.reason,
     retrying: state.retrying,
-    model: config.embeddings.model,
+    model: cfg?.model ?? "",
     pending,
     lastError: state.lastError,
   };
@@ -59,22 +61,22 @@ export function semanticAvailable(): boolean {
   return state.available;
 }
 
+function requireConfig(): EmbeddingConfig {
+  const cfg = embeddingConfig();
+  if (!cfg) throw new Error("search by meaning is not set up");
+  return cfg;
+}
+
 /** Calls the embeddings API. Returns unit-length vectors in input order. */
-async function callApi(inputs: string[]): Promise<number[][]> {
-  const res = await fetch(`${config.embeddings.url}/embeddings`, {
+async function callApi(cfg: EmbeddingConfig, inputs: string[]): Promise<number[][]> {
+  const res = await fetch(`${cfg.baseUrl}/embeddings`, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(config.embeddings.apiKey ? { authorization: `Bearer ${config.embeddings.apiKey}` } : {}),
-    },
-    body: JSON.stringify({ model: config.embeddings.model, input: inputs }),
+    headers: { "content-type": "application/json", ...authHeaders(cfg.apiKey) },
+    body: JSON.stringify({ model: cfg.model, input: inputs }),
     // A cold model may need to load first.
     signal: AbortSignal.timeout(5 * 60_000),
   });
-  if (!res.ok) {
-    const body = (await res.text()).slice(0, 300);
-    throw new Error(`embeddings API returned ${res.status}: ${body}`);
-  }
+  if (!res.ok) throw await apiError(res, "the embeddings API");
   const json = (await res.json()) as { data?: Array<{ index: number; embedding: number[] }> };
   if (!Array.isArray(json.data) || json.data.length !== inputs.length) {
     throw new Error("embeddings API returned an unexpected response");
@@ -92,16 +94,16 @@ function normalize(v: number[]): number[] {
 
 const BATCH = 16;
 
-export async function embedDocuments(texts: string[]): Promise<number[][]> {
+export async function embedDocuments(texts: string[], cfg = requireConfig()): Promise<number[][]> {
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += BATCH) {
-    out.push(...(await callApi(texts.slice(i, i + BATCH).map((t) => config.embeddings.documentPrefix + t))));
+    out.push(...(await callApi(cfg, texts.slice(i, i + BATCH).map((t) => cfg.documentPrefix + t))));
   }
   return out;
 }
 
-export async function embedQuery(text: string): Promise<number[]> {
-  const [v] = await callApi([config.embeddings.queryPrefix + text]);
+export async function embedQuery(text: string, cfg = requireConfig()): Promise<number[]> {
+  const [v] = await callApi(cfg, [cfg.queryPrefix + text]);
   return v;
 }
 
@@ -122,7 +124,12 @@ async function initSemantic(log: (m: string) => void): Promise<"on" | "off" | "r
     log(`semantic search off: ${reason}${result === "retry" ? " (will keep trying)" : ""}`);
     return result;
   };
-  if (!config.embeddings.url) return off("EMBEDDING_URL is not set");
+  const cfg = embeddingConfig();
+  if (!cfg) {
+    state.available = false;
+    state.reason = "no embedding model is set up";
+    return "off";
+  }
 
   const [ext] = await sql<{ installed: boolean; available: boolean }[]>`
     select exists (select 1 from pg_extension where extname = 'vector') as installed,
@@ -143,9 +150,9 @@ async function initSemantic(log: (m: string) => void): Promise<"on" | "off" | "r
 
   let dims: number;
   try {
-    dims = (await embedQuery("dimension probe")).length;
+    dims = (await embedQuery("dimension probe", cfg)).length;
   } catch (err) {
-    return off(`can't reach the embeddings API at ${config.embeddings.url}: ${(err as Error).message}`, "retry");
+    return off(`can't reach the embeddings API at ${cfg.baseUrl}: ${(err as Error).message}`, "retry");
   }
 
   // atttypmod holds a vector column's dimensions.
@@ -171,43 +178,80 @@ async function initSemantic(log: (m: string) => void): Promise<"on" | "off" | "r
   state.available = true;
   state.dims = dims;
   state.reason = "";
-  log(`semantic search on: ${config.embeddings.model} (${dims} dimensions)`);
+  log(`semantic search on: ${cfg.model} (${dims} dimensions)`);
   return "on";
 }
 
 /**
  * Turns semantic search on, retrying in the background while the embeddings
  * API is unreachable (e.g. llama-swap starting after Docket). Once on, starts
- * the embedding job when this process runs the worker.
+ * the embedding job when this process runs the worker. Starts over when the
+ * embedding settings change.
  */
-let retryNow: (() => Promise<void>) | null = null;
+let ctl: { log: (m: string) => void; runJob: boolean } | null = null;
+let attempt = 0;
+let timer: NodeJS.Timeout | null = null;
+let running: Promise<void> | null = null;
+let again = false;
+
+async function tryInit(): Promise<void> {
+  const { log, runJob } = ctl!;
+  timer = null;
+  let result: "on" | "off" | "retry";
+  try {
+    result = await initSemantic(log);
+  } catch (err) {
+    log(`semantic search setup failed: ${(err as Error).message}`);
+    state.available = false;
+    state.reason = `setup failed: ${(err as Error).message}`;
+    result = "retry";
+  }
+  state.retrying = result === "retry";
+  if (result === "on") {
+    if (runJob) startEmbeddingJob(log);
+    kickEmbeddings();
+  }
+  if (result === "retry") timer = setTimeout(run, Math.min(30_000 * 2 ** attempt++, 600_000));
+}
+
+function run(): Promise<void> {
+  if (running) {
+    // Settings changed mid-check: check again with the new ones afterwards.
+    again = true;
+    return running;
+  }
+  running = tryInit().finally(() => {
+    running = null;
+    if (again) {
+      again = false;
+      void run();
+    }
+  });
+  return running;
+}
+
+/** Checks again from the start, now. */
+async function restart(): Promise<void> {
+  if (!ctl) return;
+  if (timer) clearTimeout(timer);
+  timer = null;
+  attempt = 0;
+  await run();
+}
 
 export function startSemantic(log: (m: string) => void, runJob: boolean): void {
-  let attempt = 0;
-  let timer: NodeJS.Timeout | null = null;
-  let running: Promise<void> | null = null;
-  const tryInit = async () => {
-    timer = null;
-    let result: "on" | "off" | "retry";
-    try {
-      result = await initSemantic(log);
-    } catch (err) {
-      log(`semantic search setup failed: ${(err as Error).message}`);
-      state.available = false;
-      state.reason = `setup failed: ${(err as Error).message}`;
-      result = "retry";
-    }
-    state.retrying = result === "retry";
-    if (result === "on" && runJob) startEmbeddingJob(log);
-    if (result === "retry") timer = setTimeout(run, Math.min(30_000 * 2 ** attempt++, 600_000));
-  };
-  const run = () => (running ??= tryInit().finally(() => (running = null)));
-  retryNow = async () => {
-    if (!state.retrying) return;
-    if (timer) clearTimeout(timer);
-    attempt = 0;
-    await run();
-  };
+  ctl = { log, runJob };
+  let last = JSON.stringify(embeddingConfig());
+  onSettingsChange(() => {
+    const now = JSON.stringify(embeddingConfig());
+    if (now === last) return;
+    last = now;
+    // Until the new model is checked, don't compare queries with vectors from the old one.
+    state.available = false;
+    state.reason = "checking the new embedding settings";
+    state.lastError = null;
+    void restart();
+  });
   void run();
 }
 
@@ -218,7 +262,12 @@ export function startSemantic(log: (m: string) => void, runJob: boolean): void {
  */
 export async function retrySemantic(): Promise<void> {
   if (state.available) kickEmbeddings();
-  else await retryNow?.();
+  else if (state.retrying) await restart();
+}
+
+/** Embeds a test text with the given settings; returns the vector's dimensions. */
+export async function testEmbeddings(cfg: EmbeddingConfig): Promise<number> {
+  return (await embedQuery("test", cfg)).length;
 }
 
 /** Embeds one document: chunk 0 is the title, chunks 1.. are the OCR text. */
@@ -226,8 +275,9 @@ export async function embedDocument(id: string): Promise<void> {
   const [doc] = await sql<{ title: string; content: string }[]>`
     select e.title, d.content from document d join entity e on e.id = d.entity_id where d.entity_id = ${id}`;
   if (!doc) return;
+  const cfg = requireConfig();
   const texts = [doc.title, ...chunkText(doc.content, config.embeddings.chunkChars)].filter((t) => t.trim());
-  const vectors = texts.length ? await embedDocuments(texts) : [];
+  const vectors = texts.length ? await embedDocuments(texts, cfg) : [];
   await sql.begin(async (tx) => {
     await tx`delete from document_chunk where entity_id = ${id}`;
     for (let i = 0; i < texts.length; i++) {
@@ -235,19 +285,20 @@ export async function embedDocument(id: string): Promise<void> {
         insert into document_chunk (entity_id, chunk, content, embedding)
         values (${id}, ${i}, ${texts[i]}, ${toVectorLiteral(vectors[i])}::vector)`;
     }
-    await tx`update document set embedded_model = ${config.embeddings.model} where entity_id = ${id}`;
+    await tx`update document set embedded_model = ${cfg.model} where entity_id = ${id}`;
   });
 }
 
 /** Re-embeds only the title chunk, after a document is renamed. */
 export async function refreshTitleChunk(id: string): Promise<void> {
-  if (!state.available) return;
+  const cfg = embeddingConfig();
+  if (!state.available || !cfg) return;
   const [doc] = await sql<{ title: string; embedded: boolean }[]>`
-    select e.title, d.embedded_model = ${config.embeddings.model} as embedded
+    select e.title, d.embedded_model = ${cfg.model} as embedded
     from document d join entity e on e.id = d.entity_id where d.entity_id = ${id}`;
   // Not embedded yet: the background job will do the whole document.
   if (!doc?.embedded || !doc.title.trim()) return;
-  const [v] = await embedDocuments([doc.title]);
+  const [v] = await embedDocuments([doc.title], cfg);
   await sql`
     insert into document_chunk (entity_id, chunk, content, embedding)
     values (${id}, 0, ${doc.title}, ${toVectorLiteral(v)}::vector)
@@ -274,11 +325,17 @@ function startEmbeddingJob(log: (m: string) => void): void {
   const loop = async () => {
     for (;;) {
       let did = 0;
+      const cfg = embeddingConfig();
+      // Semantic search was turned off or is being set up again: wait to be woken.
+      if (!state.available || !cfg) {
+        await new Promise<void>((r) => (wake = r));
+        continue;
+      }
       try {
         const rows = await sql<{ entity_id: string }[]>`
           select entity_id from document
           where status in ('analyzing', 'inbox', 'filed')
-            and embedded_model is distinct from ${config.embeddings.model}
+            and embedded_model is distinct from ${cfg.model}
           order by added_at desc
           limit 10`;
         for (const r of rows) {

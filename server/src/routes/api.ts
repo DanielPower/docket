@@ -5,7 +5,9 @@ import { z } from "zod";
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
 import { HttpError } from "../errors.ts";
-import { aiAvailable, analyzeDocument, generateComponent } from "../services/ai.ts";
+import { AI_OFF_MESSAGE, aiAvailable, analyzeDocument, generateComponent } from "../services/ai.ts";
+import { settingsRoutes } from "./settings.ts";
+import { chatConfig } from "../services/settings.ts";
 import { createComponent, deleteComponent, listComponents, updateComponent } from "../services/components.ts";
 import { applyDraft, describeComponents, loadComponents, loadDraft, refTitles } from "../services/entities.ts";
 import { deleteDocument, ingestBuffer, purgeTrash, restoreDocument, trashDocument } from "../services/ingest.ts";
@@ -23,12 +25,14 @@ const IdParams = z.object({ id: z.string().refine(isUuid, "invalid id") });
 const asArray = (v: unknown) => (v === undefined ? undefined : Array.isArray(v) ? v.map(String) : String(v).split(",").filter(Boolean));
 
 export async function apiRoutes(app: FastifyInstance) {
+  await settingsRoutes(app);
+
   // ---------------------------------------------------------------- status
   app.get("/api/status", async () => {
     const counts = await sql<{ status: string; n: number }[]>`select status, count(*)::int as n from document group by status`;
     return {
       ai: aiAvailable(),
-      model: config.ai.model,
+      model: chatConfig()?.model ?? null,
       semantic: await semanticStatus(),
       counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
     };
@@ -237,7 +241,7 @@ export async function apiRoutes(app: FastifyInstance) {
    * it plus what they want changed, and stores the revised proposal.
    */
   app.post("/api/documents/:id/revise", async (req): Promise<Proposal> => {
-    if (!aiAvailable()) throw new HttpError(503, "AI is not configured (set ANTHROPIC_API_KEY).");
+    if (!aiAvailable()) throw new HttpError(503, AI_OFF_MESSAGE);
     const { id } = IdParams.parse(req.params);
     const body = z.object({ draft: DraftSchema, feedback: z.string().trim().min(2).max(4000) }).parse(req.body);
     const [doc] = await sql<{ status: string; proposal: Proposal | null }[]>`select status, proposal from document where entity_id = ${id}`;
@@ -343,7 +347,7 @@ export async function apiRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/ai/generate-component", async (req) => {
-    if (!aiAvailable()) throw new HttpError(503, "AI is not configured (set ANTHROPIC_API_KEY).");
+    if (!aiAvailable()) throw new HttpError(503, AI_OFF_MESSAGE);
     const { description } = z.object({ description: z.string().min(3) }).parse(req.body);
     return generateComponent(description);
   });
@@ -352,13 +356,13 @@ export async function apiRoutes(app: FastifyInstance) {
 
   /** Turns a natural-language question into structured search filters (and an optional total). */
   app.post("/api/ai/interpret", async (req) => {
-    if (!aiAvailable()) throw new HttpError(503, "AI is not configured (set ANTHROPIC_API_KEY).");
+    if (!aiAvailable()) throw new HttpError(503, AI_OFF_MESSAGE);
     return interpretQuestion(Question.parse(req.body).question);
   });
 
   /** Answers a question about the archive, citing the documents used. `history` makes it a follow-up. */
   app.post("/api/ai/ask", async (req) => {
-    if (!aiAvailable()) throw new HttpError(503, "AI is not configured (set ANTHROPIC_API_KEY).");
+    if (!aiAvailable()) throw new HttpError(503, AI_OFF_MESSAGE);
     const body = Question.extend({
       history: z.array(z.object({ question: z.string().max(2000), answer: z.string().max(20000) })).max(20).default([]),
     }).parse(req.body);

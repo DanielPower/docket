@@ -1,0 +1,18 @@
+.section { margin-bottom: var(--s5); }
+.title { margin: 0 0 var(--s1); font-size: var(--fs-lg); font-weight: 600; }
+.intro { margin: 0 0 var(--s2); color: var(--muted); max-width: 640px; }
+/* The label/value list in a panel, like the review's fields. */
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 0 var(--gutter); }
+.panel > dt:last-of-type, .panel > dd:last-of-type { border-bottom: none; }
+.panel > dt { align-items: flex-start; padding-top: 7px; }
+/* A control with a note under it. */
+.field { flex-direction: column; align-items: stretch !important; gap: 3px !important; padding: var(--s1) 0 !important; }
+.field > input, .field > select, .field > textarea, .control { width: 100%; max-width: 420px; }
+.field > textarea { min-height: 0; }
+.inputRow { display: flex; gap: 6px; align-items: center; }
+.inputRow > input { flex: 0 1 420px; min-width: 0; }
+/* Model names and prefixes are identifiers; the size stays the input's, so phones don't zoom. */
+.monoInput { font-family: var(--font-mono); }
+.note { font-size: var(--fs-sm); color: var(--muted); }
+.bad { color: var(--danger); }
+.testRow { flex-wrap: wrap; padding: var(--s1) 0 !important; }

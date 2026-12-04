@@ -18,7 +18,7 @@ A car repair bill is `Invoice` + `Related asset → 2019 Civic` + `Vehicle servi
 
    The inbox updates live: new documents and status changes are pushed to the browser as they happen.
 2. **OCR**: [OCRmyPDF](https://ocrmypdf.readthedocs.io/) + Tesseract add a text layer to scanned pages (pages that already have text are left as they are) and produce a searchable PDF. Text is indexed in Postgres full-text search.
-3. **AI proposal**: Claude reads the text (and the PDF itself for short documents), the component catalog, your existing objects, and a few similar documents you've already filed. It proposes:
+3. **AI proposal**: the language model reads the text (and the PDF itself for short documents), the component catalog, your existing objects, and a few similar documents you've already filed. It proposes:
    - a title and date
    - components with field values, including links to existing objects
    - **new component definitions** when nothing existing fits a reusable concept
@@ -73,8 +73,10 @@ Docket works in a phone's browser: the navigation moves to a bottom tab bar (wit
 You need Postgres 13+ (for `gen_random_uuid()`) and Docker. Every push to `main` publishes an image for amd64 and arm64 to `ghcr.io/danielpower/document` (tags `latest` and `sha-<commit>`), built by `.github/workflows/docker.yml` after typecheck and tests pass. Copy `docker-compose.yml` and `.env.example` to the server; you don't need the rest of the source.
 
 ```bash
-cp .env.example .env    # set DATABASE_URL and ANTHROPIC_API_KEY
+cp .env.example .env    # set DATABASE_URL
 ```
+
+AI is set up in the app, not in `.env`: open **Settings** (the sliders icon in the top bar) and choose a provider, its API key and a model. See [AI providers](#ai-providers).
 
 If the package is private, log in to the registry once with a GitHub personal access token (classic) that has the `read:packages` scope:
 
@@ -105,14 +107,25 @@ create database docket owner docket;
 
 **OCR languages**: the published image includes English only. For other languages, build the image yourself (`build: .` in `docker-compose.yml`) with `--build-arg TESSERACT_LANGS="fra"`, and set `OCR_LANGUAGES=eng+fra`.
 
+### AI providers
+
+Settings has two parts, both optional. Docket works without AI; documents then arrive in the inbox without a proposal.
+
+- **Language model**: reads new documents, answers in Ask, and designs components. Providers:
+  - **Anthropic**: an API key and a Claude model.
+  - **OpenAI**: an API key and a model.
+  - **OpenAI-compatible**: any server with the Chat Completions API, given its base URL up to `/v1` (llama-swap, llama-server, Ollama, vLLM, LiteLLM, OpenRouter…). The key is optional. The server must support structured outputs (`response_format` with a JSON schema) and, for Ask, tool calls; llama-server needs `--jinja` for tools.
+- **Search by meaning**: an embedding model behind an OpenAI-compatible embeddings API, or the same server as the language model.
+
+The model field suggests the models the provider lists, and **Test** tries the settings before you save. Keys are stored in Docket's database and never sent back to the browser; a saved key is only used with the provider and base URL it was saved for. Effort is sent only when set: Anthropic takes `low` to `max`, OpenAI-style APIs `low` to `high` as `reasoning_effort`. PDFs are attached for Anthropic and OpenAI only.
+
+The settings are read at startup and reloaded when they change, also by a worker running in another process.
+
 ### Configuration
 
 | Variable | Default | |
 |---|---|---|
 | `DATABASE_URL` | required | Postgres connection string |
-| `ANTHROPIC_API_KEY` | — | Enables AI proposals and component generation |
-| `AI_MODEL` | `claude-opus-5-5` | Claude model |
-| `AI_EFFORT` | `medium` | `low` / `medium` / `high` / `xhigh` / `max`. Lower is cheaper and faster |
 | `AI_ATTACH_PDF` | `auto` | Also send the PDF (layout, tables). `auto` = documents of up to 5 pages |
 | `AI_MAX_CONTENT_CHARS` | `60000` | Longer OCR text is cut, and the model is told so |
 | `AI_EXAMPLE_COUNT` | `3` | Similar filed documents shown to the model |
@@ -125,11 +138,6 @@ create database docket owner docket;
 | `FTP_PASV_PORTS` | `30000-30009` | Passive data ports; publish the same range |
 | `PUID` / `PGID` | `1000` | User and group the container runs as |
 | `AI_ASK_MAX_STEPS` | `8` | Most searches/reads the Ask assistant makes for one question |
-| `EMBEDDING_URL` | — | OpenAI-compatible embeddings API, e.g. `http://llama-swap:8080/v1`. Enables semantic search (also needs pgvector) |
-| `EMBEDDING_MODEL` | `qwen3-embedding-4b` | Model name sent to that API |
-| `EMBEDDING_API_KEY` | — | Sent as a bearer token, if the API needs one |
-| `EMBEDDING_QUERY_PREFIX` | Qwen3 instruction | Text put before search queries. Set it empty for models without one; `search_query: ` for nomic-embed |
-| `EMBEDDING_DOCUMENT_PREFIX` | empty | Text put before document chunks, e.g. `search_document: ` for nomic-embed |
 | `EMBEDDING_CHUNK_CHARS` | `1500` | Size of the text chunks that get embedded |
 | `SEMANTIC_MARGIN` | `0.05` | Documents within this similarity of the best match count as matches by meaning |
 | `SEMANTIC_MIN_SIMILARITY` | `0.15` | Nothing below this counts. Raise it if unrelated documents show up as "similar meaning" |
@@ -147,7 +155,7 @@ The Documents page combines:
 
 The Documents page shows cards or a **table** whose columns are fields you pick (or ones chosen from the results). **Export CSV** downloads every matching document with those columns.
 
-The **Ask** page answers questions from the documents' contents ("when does my home insurance renew, and what's the deductible?"). Claude searches, totals and reads documents with tools, then answers with numbered links to the documents it used. Citations are checked: only documents the tools actually returned can be cited. Each question costs a few model calls, up to `AI_ASK_MAX_STEPS`.
+The **Ask** page answers questions from the documents' contents ("when does my home insurance renew, and what's the deductible?"). The model searches, totals and reads documents with tools, then answers with numbered links to the documents it used. Citations are checked: only documents the tools actually returned can be cited. Each question costs a few model calls, up to `AI_ASK_MAX_STEPS`.
 
 The same filters are available over the API:
 
@@ -170,9 +178,9 @@ Semantic search needs two things. Without them it stays off and everything else 
 
    Docket creates its table of document chunks itself, sized to the embedding model.
 
-2. **An embedding model** behind an OpenAI-compatible `/v1/embeddings` API, such as llama-swap/llama-server, Ollama, or a hosted service. Set `EMBEDDING_URL` and `EMBEDDING_MODEL`. The defaults suit Qwen3-Embedding served by llama-server with `--embedding --pooling last`.
+2. **An embedding model** behind an OpenAI-compatible `/v1/embeddings` API, such as llama-swap/llama-server, Ollama, OpenAI, or another hosted service. Choose it under **Search by meaning** in Settings. The default query prefix suits Qwen3-Embedding served by llama-server with `--embedding --pooling last`.
 
-Documents are embedded in the background after OCR, and existing documents are embedded the first time semantic search turns on. If the embeddings API is unreachable, search falls back to keywords and Docket keeps retrying. Changing `EMBEDDING_MODEL` re-embeds everything; if the new model has different dimensions, the old vectors are dropped first. When semantic search is configured but off, or documents are still waiting to be embedded, a chip in the top bar says so and why, with a **Retry now** button that checks the embeddings API immediately (also `POST /api/semantic/retry`). `GET /api/status` has the same details under `semantic`.
+Documents are embedded in the background after OCR, and existing documents are embedded the first time semantic search turns on. If the embeddings API is unreachable, search falls back to keywords and Docket keeps retrying. Changing the embedding model re-embeds everything; if the new model has different dimensions, the old vectors are dropped first. When semantic search is configured but off, or documents are still waiting to be embedded, a chip in the top bar says so and why, with a **Retry now** button that checks the embeddings API immediately (also `POST /api/semantic/retry`). `GET /api/status` has the same details under `semantic`.
 
 Field values are stored in typed columns (`numeric`, `date`, `boolean`, `uuid` refs), so they're straightforward to query from SQL too. For example, maintenance spending per vehicle per year:
 
@@ -221,7 +229,9 @@ The Vite dev server proxies `/api` to `localhost:8080`. The local machine needs 
 server/src/
   migrations/001_init.sql   schema: component_def, field_def, entity, document, component_instance, field_value
   services/entities.ts      loading and applying drafts (the inbox, document, and object editors all use this)
-  services/ai.ts            Claude prompts, structured-output schema, validation of the model's output
+  services/ai.ts            prompts, structured-output schema, validation of the model's output
+  services/llm.ts           one interface over Anthropic and OpenAI-style Chat Completions
+  services/settings.ts      AI provider settings (stored in the database, reloaded across processes)
   services/ocr.ts           OCRmyPDF / pdftotext / thumbnails
   services/pages.ts         page edits: rebuilds the PDF with pdf-lib, then OCRs it
   services/search.ts        full-text, semantic and field filters; totals
@@ -245,4 +255,4 @@ web/scripts/check-css-modules.mjs  run by `npm run typecheck`: no classes in glo
 - A **draft** (`shared/types.ts`) is the editable form of an entity's metadata: title, date, components with values, plus component definitions and objects to create. The AI outputs one; the UI edits it; `PUT /api/documents/:id/draft` applies it in one transaction.
 - The AI's output is validated before it reaches the inbox. Unknown components and fields, values that don't parse for their type, and links to nonexistent objects are dropped and listed as warnings in the review panel.
 - AI-proposed component definitions aren't stored until you file the document. If two inbox documents propose the same key, the second one reuses whichever was created first.
-- Each AI request calls Claude with `fallbacks: "default"`, so if the model declines a document for policy reasons, the server retries on a fallback model.
+- With Anthropic (at its default URL), each AI request uses `fallbacks: "default"`, so if the model declines a document for policy reasons, the server retries on a fallback model.

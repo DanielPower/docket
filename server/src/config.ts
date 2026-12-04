@@ -38,10 +38,8 @@ export const config = {
     languages: env("OCR_LANGUAGES", "eng"),
     ocrmypdfBin: env("OCRMYPDF_BIN", "ocrmypdf"),
   },
+  // Which providers and models to use is set up in the app (Settings), not here.
   ai: {
-    enabled: env("AI_ENABLED", "true") === "true",
-    model: env("AI_MODEL", "claude-opus-5-5"),
-    effort: env("AI_EFFORT", "medium") as "low" | "medium" | "high" | "xhigh" | "max",
     /** OCR text beyond this many characters is cut, and the model is told so. */
     maxContentChars: Number(env("AI_MAX_CONTENT_CHARS", "60000")),
     /** never | auto | always: also send the PDF itself so the model can see layout. */
@@ -54,25 +52,6 @@ export const config = {
     askMaxSteps: Number(env("AI_ASK_MAX_STEPS", "8")),
   },
   embeddings: {
-    /**
-     * Base URL of an OpenAI-compatible embeddings API (llama-swap, llama-server,
-     * Ollama, ...), e.g. http://llama-swap:8080/v1. Empty turns semantic search off.
-     * Semantic search also needs the pgvector extension in the database.
-     */
-    url: env("EMBEDDING_URL", "").replace(/\/+$/, ""),
-    apiKey: env("EMBEDDING_API_KEY", ""),
-    model: env("EMBEDDING_MODEL", "qwen3-embedding-4b"),
-    /**
-     * Text put before search queries (not documents). Qwen3-Embedding expects an
-     * instruction; models like nomic-embed use "search_query: ".
-     */
-    // Set-but-empty means "no prefix", so these read process.env directly.
-    queryPrefix: (
-      process.env.EMBEDDING_QUERY_PREFIX ??
-      "Instruct: Given a search query, retrieve passages from personal documents (bills, receipts, letters, contracts) that answer it\nQuery: "
-    ).replace(/\\n/g, "\n"),
-    /** Text put before document chunks, e.g. "search_document: " for nomic-embed. */
-    documentPrefix: (process.env.EMBEDDING_DOCUMENT_PREFIX ?? "").replace(/\\n/g, "\n"),
     chunkChars: Number(env("EMBEDDING_CHUNK_CHARS", "1500")),
     /**
      * Which documents count as a match by meaning. Similarity scales differ
