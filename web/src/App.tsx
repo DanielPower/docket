@@ -16,6 +16,7 @@ import { DocumentsPage } from "./pages/Documents";
 import { InboxPage } from "./pages/Inbox";
 import { ObjectPage } from "./pages/ObjectPage";
 import { ObjectsPage } from "./pages/Objects";
+import { SettingsPage } from "./pages/Settings";
 import { TrashPage } from "./pages/Trash";
 
 export function App() {
@@ -129,14 +130,15 @@ function Shell() {
         </button>
         <span className={ui.spacer} />
         <SemanticStatus />
-        {status && !status.ai && <span className={cx(ui.muted, ui.small, styles.aiOff)} title="Set ANTHROPIC_API_KEY to enable">AI off</span>}
+        {status && !status.ai && <NavLink to="/settings" className={cx(ui.muted, ui.small, styles.aiOff)} title="Set up a language model in Settings">AI off</NavLink>}
         <div className={styles.actions}>
           <button onClick={() => setScanning(true)} title="Take photos of a document, one per page">Scan</button>
           <button className={ui.primary} onClick={() => fileInput.current?.click()}>Upload</button>
         </div>
         <details className={ui.menuWrap} ref={settingsMenu}>
-          <summary className={cx(ui.button, ui.ghost, styles.settings)} aria-label="Settings and more" title="Components, trash"><Icon name="settings" /></summary>
+          <summary className={cx(ui.button, ui.ghost, styles.settings)} aria-label="Settings and more" title="Settings, components, trash"><Icon name="settings" /></summary>
           <div className={ui.menu} onClick={() => settingsMenu.current?.removeAttribute("open")}>
+            <NavLink to="/settings">Settings</NavLink>
             <NavLink to="/components">Components</NavLink>
             <NavLink to="/trash">Trash</NavLink>
           </div>
@@ -162,6 +164,7 @@ function Shell() {
           <Route path="/objects/:id" element={<ObjectPage />} />
           <Route path="/components" element={<ComponentsPage />} />
           <Route path="/trash" element={<TrashPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
         </Routes>
       </main>
       {scanning && <ScanDialog onClose={() => setScanning(false)} onUpload={upload} />}

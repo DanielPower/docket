@@ -1,11 +1,9 @@
-import type Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
-import { HttpError } from "../errors.ts";
 import type { AggregateSpec, AskResponse, ComponentDef, InterpretedSearch } from "../shared/types.ts";
-import { anthropic, catalogJson, FALLBACK_BETA, objectsForPrompt } from "./ai.ts";
+import { catalogJson, objectsForPrompt, requireChat } from "./ai.ts";
+import { runTools, structured, tool } from "./llm.ts";
 import { listComponents } from "./components.ts";
 import { describeComponents, loadComponents, refTitles } from "./entities.ts";
 import { semanticAvailable } from "./embeddings.ts";
@@ -96,19 +94,13 @@ async function context() {
     objectIds: new Set(objects.map((o) => o.id)),
     // Stable across questions, so it's cached.
     block: {
-      type: "text" as const,
       text: `Component catalog:\n${JSON.stringify(catalogJson(components), null, 2)}\n\nObjects:\n${JSON.stringify(objects, null, 2)}`,
-      cache_control: { type: "ephemeral" as const },
+      cache: true,
     },
   };
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
-
-function checkStop(res: { stop_reason: string | null }) {
-  if (res.stop_reason === "refusal") throw new HttpError(422, "The model declined this request.");
-  if (res.stop_reason === "max_tokens") throw new HttpError(502, "The model's answer was cut off.");
-}
 
 // ---------------------------------------------------------------------------
 // 1. Question -> structured search
@@ -128,18 +120,14 @@ const InterpretSchema = z.object({
 
 export async function interpretQuestion(question: string): Promise<InterpretedSearch> {
   const ctx = await context();
-  const res = await anthropic().beta.messages.parse({
-    model: config.ai.model,
-    max_tokens: 4000,
-    betas: [FALLBACK_BETA],
-    fallbacks: "default",
-    output_config: { effort: "low", format: betaZodOutputFormat(InterpretSchema) },
-    system: [{ type: "text", text: INTERPRET_PROMPT }, ctx.block],
+  const { data: out } = await structured(requireChat(), {
+    name: "search",
+    schema: InterpretSchema,
+    maxTokens: 4000,
+    effort: "low",
+    system: [{ text: INTERPRET_PROMPT }, ctx.block],
     messages: [{ role: "user", content: `Today is ${today()}.\n\nQuestion: ${question}` }],
   });
-  checkStop(res);
-  const out = res.parsed_output;
-  if (!out) throw new HttpError(502, "The model's answer did not match the expected format.");
   const warnings: string[] = [];
   const p = toSearchParams(out, ctx.catalog, ctx.objectIds, warnings);
   return {
@@ -204,10 +192,10 @@ export async function askQuestion(question: string, history: AskTurn[] = []): Pr
   // Documents cited in earlier answers can be cited again without looking them up.
   const seen = new Set<string>(turns.flatMap((t) => [...t.answer.matchAll(/\[\[doc:([0-9a-f-]{36})\]\]/gi)].map((m) => m[1].toLowerCase())));
 
-  const searchTool = betaZodTool({
+  const searchTool = tool({
     name: "search_documents",
     description: "Search documents by text/meaning and filters. Returns ids, titles, dates, component values and a snippet.",
-    inputSchema: SearchToolInput,
+    schema: SearchToolInput,
     run: async (input) => {
       const warnings: string[] = [];
       const p = toSearchParams(input, ctx.catalog, ctx.objectIds, warnings);
@@ -232,10 +220,10 @@ export async function askQuestion(question: string, history: AskTurn[] = []): Pr
     },
   });
 
-  const totalsTool = betaZodTool({
+  const totalsTool = tool({
     name: "totals",
     description: "Count documents, or sum/average/min/max a number or money field, over documents matching the filters, optionally grouped by year, month or linked object. Text matching here is exact words only.",
-    inputSchema: TotalsToolInput,
+    schema: TotalsToolInput,
     run: async (input) => {
       const warnings: string[] = [];
       const p = toSearchParams(input, ctx.catalog, ctx.objectIds, warnings);
@@ -247,10 +235,10 @@ export async function askQuestion(question: string, history: AskTurn[] = []): Pr
     },
   });
 
-  const readTool = betaZodTool({
+  const readTool = tool({
     name: "read_document",
     description: `Read one document: its metadata, linked objects, and up to ${READ_CHARS} characters of its text starting at offset.`,
-    inputSchema: ReadToolInput,
+    schema: ReadToolInput,
     run: async ({ id, offset }) => {
       if (!isUuid(id)) return JSON.stringify({ error: "Not a document id." });
       const [d] = await sql<{ title: string; document_date: string | null; content: string; original_filename: string }[]>`
@@ -288,17 +276,11 @@ export async function askQuestion(question: string, history: AskTurn[] = []): Pr
     },
   });
 
-  const final = await anthropic().beta.messages.toolRunner({
-    model: config.ai.model,
-    max_tokens: 16000,
-    max_iterations: config.ai.askMaxSteps,
-    // Resend the (short) history each turn instead of keeping a server-side
-    // thread, so document text isn't stored with the API between turns.
-    thread: false,
-    betas: [FALLBACK_BETA],
-    fallbacks: "default",
-    output_config: { effort: config.ai.effort },
-    system: [{ type: "text", text: askPrompt() }, ctx.block],
+  const cfg = requireChat();
+  const final = await runTools(cfg, {
+    maxTokens: 16000,
+    maxSteps: config.ai.askMaxSteps,
+    system: [{ text: askPrompt() }, ctx.block],
     tools: [searchTool, totalsTool, readTool],
     messages: [
       ...turns.flatMap((t, i) => [
@@ -309,13 +291,8 @@ export async function askQuestion(question: string, history: AskTurn[] = []): Pr
     ],
   });
 
-  checkStop(final);
-  let answer = final.content
-    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
-  if (final.stop_reason === "tool_use") {
+  let answer = final.text.trim();
+  if (final.ranOut) {
     answer = `${answer ? answer + "\n\n" : ""}I ran out of lookups (${config.ai.askMaxSteps}) before finishing. Try a narrower question.`;
   }
 

@@ -1,7 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { config } from "../config.ts";
 import { sql } from "../db.ts";
@@ -20,15 +18,17 @@ import { reconcileDraft } from "./objects.ts";
 import { describeComponents, loadComponents, refTitles } from "./entities.ts";
 import { isUuid, normalizeDraftValue, parseDate } from "./values.ts";
 import { describeChange, withChange } from "../shared/componentChanges.ts";
+import { LlmError, pdfInput, structured } from "./llm.ts";
+import { chatConfig, type ChatConfig } from "./settings.ts";
 
-let client: Anthropic | null = null;
-export function anthropic(): Anthropic {
-  // Credentials come from ANTHROPIC_API_KEY (or the other standard SDK sources).
-  client ??= new Anthropic();
-  return client;
+export const AI_OFF_MESSAGE = "AI is not set up. Choose a language model in Settings.";
+
+/** The configured language model; throws when there is none. */
+export function requireChat(): ChatConfig {
+  const cfg = chatConfig();
+  if (!cfg) throw new LlmError("api", AI_OFF_MESSAGE);
+  return cfg;
 }
-
-export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 // ---------------------------------------------------------------------------
 // Output schemas. Values are strings so one static schema works for every
@@ -224,56 +224,39 @@ export async function analyzeDocument(docId: string, revision?: Revision): Promi
     content = content.slice(0, config.ai.maxContentChars);
   }
 
-  const userContent: Anthropic.Beta.BetaContentBlockParam[] = [];
+  const cfg = requireChat();
   const attach =
+    pdfInput(cfg) &&
     doc.archive_path &&
     doc.file_size <= config.ai.attachPdfMaxBytes &&
     (config.ai.attachPdf === "always" || (config.ai.attachPdf === "auto" && (doc.page_count ?? 99) <= 5));
-  if (attach) {
-    const pdf = await fs.readFile(path.join(config.dataDir, doc.archive_path!));
-    userContent.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdf.toString("base64") } });
-  }
-  userContent.push({
-    type: "text",
-    text: [
-      examples.length
-        ? `Previously filed documents that look similar (the owner reviewed these, so follow their conventions where they fit):\n${JSON.stringify(examples, null, 2)}\n`
-        : "",
-      `Original filename: ${doc.original_filename}`,
-      doc.page_count ? `Pages: ${doc.page_count}` : "",
-      attach ? "The PDF is attached; the OCR text below came from it." : "",
-      `\n<document_text>\n${content || "(no text could be extracted)"}\n</document_text>${truncationNote}`,
-      nearby.length ? nearbyRequest(nearby) : "",
-      revision ? revisionRequest(revision) : "\nPropose the title, date and components for this document.",
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  });
+  const pdf = attach ? { data: await fs.readFile(path.join(config.dataDir, doc.archive_path!)), filename: doc.original_filename.replace(/\.[^.]*$/, "") + ".pdf" } : undefined;
+  const text = [
+    examples.length
+      ? `Previously filed documents that look similar (the owner reviewed these, so follow their conventions where they fit):\n${JSON.stringify(examples, null, 2)}\n`
+      : "",
+    `Original filename: ${doc.original_filename}`,
+    doc.page_count ? `Pages: ${doc.page_count}` : "",
+    attach ? "The PDF is attached; the OCR text below came from it." : "",
+    `\n<document_text>\n${content || "(no text could be extracted)"}\n</document_text>${truncationNote}`,
+    nearby.length ? nearbyRequest(nearby) : "",
+    revision ? revisionRequest(revision) : "\nPropose the title, date and components for this document.",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  const response = await anthropic().beta.messages.parse({
-    model: config.ai.model,
-    max_tokens: 16000,
-    betas: [FALLBACK_BETA],
-    fallbacks: "default",
-    output_config: { effort: config.ai.effort, format: betaZodOutputFormat(AnalysisSchema) },
+  const { data: parsed, model } = await structured(cfg, {
+    name: "document_analysis",
+    schema: AnalysisSchema,
+    maxTokens: 16000,
+    pdf,
     system: [
-      { type: "text", text: SYSTEM_PROMPT },
-      {
-        type: "text",
-        text: `Component catalog:\n${JSON.stringify(catalogJson(components), null, 2)}\n\nExisting objects:\n${JSON.stringify(objects, null, 2)}`,
-        // Catalog changes rarely; cache it across documents.
-        cache_control: { type: "ephemeral" },
-      },
+      { text: SYSTEM_PROMPT },
+      // Catalog changes rarely; cache it across documents.
+      { text: `Component catalog:\n${JSON.stringify(catalogJson(components), null, 2)}\n\nExisting objects:\n${JSON.stringify(objects, null, 2)}`, cache: true },
     ],
-    messages: [{ role: "user", content: userContent }],
+    messages: [{ role: "user", content: text }],
   });
-
-  if (response.stop_reason === "refusal") {
-    throw new Error(`The model declined to analyze this document${response.stop_details?.category ? ` (${response.stop_details.category})` : ""}.`);
-  }
-  if (response.stop_reason === "max_tokens") throw new Error("The model's answer was cut off (max_tokens).");
-  const parsed = response.parsed_output;
-  if (!parsed) throw new Error("The model's answer did not match the expected format.");
 
   const converted = toDraft(parsed, catalog, new Set(objects.map((o) => o.id)), { allowComponentChanges: !!revision });
   const warnings = converted.warnings;
@@ -298,7 +281,7 @@ export async function analyzeDocument(docId: string, revision?: Revision): Promi
     draft,
     reasoning: parsed.reasoning,
     ...(related.length ? { related } : {}),
-    model: response.model,
+    model,
     createdAt: new Date().toISOString(),
     warnings,
     ...(revision ? { feedback: [...revision.previousFeedback, revision.feedback] } : {}),
@@ -690,13 +673,11 @@ Design one component from the user's description. Keep it general and reusable, 
 export async function generateComponent(description: string): Promise<{ component: ComponentInput; notes: string }> {
   const components = await listComponents();
   const schema = z.object({ component: NewComponentSchema, notes: z.string().describe("One or two sentences for the user about design choices or overlap with existing components") });
-  const response = await anthropic().beta.messages.parse({
-    model: config.ai.model,
-    max_tokens: 8000,
-    betas: [FALLBACK_BETA],
-    fallbacks: "default",
-    output_config: { effort: config.ai.effort, format: betaZodOutputFormat(schema) },
-    system: GENERATE_PROMPT,
+  const { data: parsed } = await structured(requireChat(), {
+    name: "component_design",
+    schema,
+    maxTokens: 8000,
+    system: [{ text: GENERATE_PROMPT }],
     messages: [
       {
         role: "user",
@@ -704,12 +685,9 @@ export async function generateComponent(description: string): Promise<{ componen
       },
     ],
   });
-  if (response.stop_reason === "refusal") throw new Error("The model declined this request.");
-  const parsed = response.parsed_output;
-  if (!parsed) throw new Error("The model's answer did not match the expected format.");
   return { component: newComponentInput(parsed.component), notes: parsed.notes };
 }
 
 export function aiAvailable(): boolean {
-  return config.ai.enabled && !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  return !!chatConfig();
 }

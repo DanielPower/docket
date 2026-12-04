@@ -13,6 +13,7 @@ import type {
   PageOp,
   Proposal,
 } from "./types";
+import type { AiSettingsInput, AiSettingsView, ConnectionTest } from "../../server/src/shared/aiSettings.ts";
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -34,7 +35,7 @@ export interface DuplicateGroup {
 }
 
 export interface SemanticStatus {
-  /** EMBEDDING_URL is set; when false, semantic search is off on purpose. */
+  /** An embedding model is set up in Settings; when false, semantic search is off on purpose. */
   configured: boolean;
   available: boolean;
   /** Why it's off; empty when on. */
@@ -50,7 +51,8 @@ export interface SemanticStatus {
 
 export interface Status {
   ai: boolean;
-  model: string;
+  /** The language model set up in Settings; null when AI is off. */
+  model: string | null;
   semantic: SemanticStatus;
   counts: Record<string, number>;
 }
@@ -88,6 +90,12 @@ function qs(params: SearchQuery): string {
 export const api = {
   status: () => request<Status>("GET", "/api/status"),
   retrySemantic: () => request<SemanticStatus>("POST", "/api/semantic/retry"),
+  aiSettings: () => request<AiSettingsView>("GET", "/api/settings/ai"),
+  saveAiSettings: (s: AiSettingsInput) => request<AiSettingsView>("PUT", "/api/settings/ai", s),
+  listModels: (target: "chat" | "embeddings", settings: AiSettingsInput) =>
+    request<{ models: string[] }>("POST", "/api/settings/ai/models", { target, settings }),
+  testConnection: (target: "chat" | "embeddings", settings: AiSettingsInput) =>
+    request<ConnectionTest>("POST", "/api/settings/ai/test", { target, settings }),
 
   searchDocuments: (p: SearchQuery) =>
     request<{ total: number; items: DocumentSummary[]; semantic: boolean }>("GET", `/api/documents?${qs(p)}`),

@@ -15,6 +15,8 @@ import { startFtpServer } from "./services/ftp.ts";
 import { checkOcrTools } from "./services/ocr.ts";
 import { startSemantic } from "./services/embeddings.ts";
 import { startWorker } from "./worker.ts";
+import { LlmError } from "./services/llm.ts";
+import { startSettings } from "./services/settings.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,6 +28,7 @@ async function main() {
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HttpError) return reply.status(err.statusCode).send({ error: err.message });
+    if (err instanceof LlmError) return reply.status(err.kind === "refusal" ? 422 : 502).send({ error: err.message });
     if (err instanceof ZodError) {
       return reply.status(400).send({ error: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") });
     }
@@ -49,6 +52,7 @@ async function main() {
   }
 
   const log = (m: string) => app.log.info(m);
+  await startSettings(log);
   startSemantic(log, config.runWorker);
   if (config.runWorker) {
     for (const problem of await checkOcrTools()) {

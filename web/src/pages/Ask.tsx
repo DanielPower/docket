@@ -75,7 +75,7 @@ export function AskPage() {
   }, [pending, status?.ai]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (status && !status.ai) {
-    return <div className={cx(ui.page, ui.narrow)}><h2>Ask</h2><p className={ui.muted}>Ask needs AI. Set ANTHROPIC_API_KEY to turn it on.</p></div>;
+    return <div className={cx(ui.page, ui.narrow)}><h2>Ask</h2><p className={ui.muted}>Ask needs AI. Choose a language model in <Link to="/settings">Settings</Link> to turn it on.</p></div>;
   }
 
   return (
