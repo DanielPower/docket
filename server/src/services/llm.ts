@@ -50,8 +50,8 @@ export interface StructuredRequest<S extends z.ZodType> {
   maxTokens: number;
   /** A PDF to show the model with the last message, where the provider takes one (see pdfInput). */
   pdf?: { data: Buffer; filename: string };
-  /** Overrides the configured effort, but only when one is configured (models without effort reject it). */
-  effort?: Exclude<Effort, "">;
+  /** Overrides the configured effort, but only when one is configured (models without effort reject it) and reasoning isn't off. */
+  effort?: Exclude<Effort, "" | "none">;
 }
 
 export interface ToolRequest {
@@ -80,7 +80,10 @@ export async function runTools(cfg: ChatConfig, req: ToolRequest): Promise<{ tex
   return cfg.provider === "anthropic" ? anthropicTools(cfg, req) : openaiTools(cfg, req);
 }
 
-const effortOf = (cfg: ChatConfig, override?: Exclude<Effort, "">): Effort => (cfg.effort ? (override ?? cfg.effort) : "");
+const effortOf = (cfg: ChatConfig, override?: Exclude<Effort, "" | "none">): Effort =>
+  !cfg.effort || cfg.effort === "none" ? cfg.effort : (override ?? cfg.effort);
+/** Anthropic has no "off": leave effort out, as for the model default. */
+const anthropicEffort = (e: Effort) => (e === "none" ? "" : e);
 
 // ---------------------------------------------------------------------------
 // Anthropic
@@ -141,7 +144,7 @@ function checkAnthropicStop(res: { stop_reason: string | null; stop_details?: { 
 }
 
 async function anthropicStructured<S extends z.ZodType>(cfg: ChatConfig, req: StructuredRequest<S>): Promise<Structured<z.infer<S>>> {
-  const effort = effortOf(cfg, req.effort);
+  const effort = anthropicEffort(effortOf(cfg, req.effort));
   const res = await anthropicCall(() => anthropicClient(cfg).beta.messages.parse({
     model: cfg.model,
     max_tokens: req.maxTokens,
@@ -156,7 +159,7 @@ async function anthropicStructured<S extends z.ZodType>(cfg: ChatConfig, req: St
 }
 
 async function anthropicTools(cfg: ChatConfig, req: ToolRequest): Promise<{ text: string; ranOut: boolean }> {
-  const effort = effortOf(cfg);
+  const effort = anthropicEffort(effortOf(cfg));
   const final = await anthropicCall(async () => await anthropicClient(cfg).beta.messages.toolRunner({
     model: cfg.model,
     max_tokens: req.maxTokens,
@@ -188,7 +191,15 @@ export function jsonSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 /** OpenAI's reasoning_effort stops at high. */
-const OPENAI_EFFORT: Record<Exclude<Effort, "">, string> = { low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
+const OPENAI_EFFORT: Record<Exclude<Effort, "" | "none">, string> = { low: "low", medium: "medium", high: "high", xhigh: "high", max: "high" };
+
+/**
+ * How to ask for no reasoning. OpenAI takes reasoning_effort "none". Local
+ * servers (llama.cpp, vLLM) switch thinking off in the chat template, the
+ * convention for Qwen3 and similar models; many reject unknown effort values.
+ */
+const noReasoning = (cfg: ChatConfig) =>
+  cfg.provider === "openai" ? { reasoning_effort: "none" } : { chat_template_kwargs: { enable_thinking: false } };
 
 type OpenAIMessage =
   | { role: "system" | "user"; content: string | Array<Record<string, unknown>> }
@@ -226,7 +237,7 @@ export function openaiBody(cfg: ChatConfig, messages: OpenAIMessage[], maxTokens
     messages,
     // OpenAI's newer models only take max_completion_tokens; local servers know max_tokens.
     ...(cfg.provider === "openai" ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
-    ...(effort ? { reasoning_effort: OPENAI_EFFORT[effort] } : {}),
+    ...(effort === "none" ? noReasoning(cfg) : effort ? { reasoning_effort: OPENAI_EFFORT[effort] } : {}),
   };
 }
 

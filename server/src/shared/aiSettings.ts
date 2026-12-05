@@ -16,8 +16,12 @@ export type EmbeddingProvider = (typeof EMBEDDING_PROVIDERS)[number];
 /** A provider Docket can actually call. */
 export type ApiProvider = "anthropic" | "openai" | "openai_compatible";
 
-/** "" leaves it to the model. Anthropic takes all of these; OpenAI-style APIs take low to high. */
-export const EFFORTS = ["", "low", "medium", "high", "xhigh", "max"] as const;
+/**
+ * "" sends nothing and leaves it to the model. "none" turns reasoning off
+ * (OpenAI-style APIs only; Anthropic has no such setting). Anthropic takes
+ * low to max; OpenAI-style APIs low to high.
+ */
+export const EFFORTS = ["", "none", "low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
 export const PROVIDER_LABELS: Record<ChatProvider | EmbeddingProvider, string> = {
@@ -25,7 +29,7 @@ export const PROVIDER_LABELS: Record<ChatProvider | EmbeddingProvider, string> =
   anthropic: "Anthropic",
   openai: "OpenAI",
   openai_compatible: "OpenAI-compatible",
-  chat: "Same server as the language model",
+  chat: "The language model's server",
 };
 
 /**

@@ -2,17 +2,41 @@
 .title { margin: 0 0 var(--s1); font-size: var(--fs-lg); font-weight: 600; }
 .intro { margin: 0 0 var(--s2); color: var(--muted); max-width: 640px; }
 /* The label/value list in a panel, like the review's fields. */
-.panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 0 var(--gutter); }
+.panel { --ctl: var(--control-sm); background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 0 var(--gutter); }
+/* Touch screens get 36px controls (global.css); labels follow them. */
+@media (pointer: coarse) { .panel { --ctl: 36px; } }
 .panel > dt:last-of-type, .panel > dd:last-of-type { border-bottom: none; }
-.panel > dt { align-items: flex-start; padding-top: 7px; }
+/* Each label sits on the line of its control, not the middle of the control and its note. */
+.panel > dt { align-items: flex-start; padding-top: var(--s1); line-height: var(--ctl); }
+/* Doubled class: outranks ui.kv's compact control height. */
+.panel.panel dd :is(input, select) { min-height: var(--ctl); }
+/* Plain text in a value column, on the same line as its label. */
+.line { padding-block: calc((var(--ctl) - 1lh) / 2); }
 /* A control with a note under it. */
 .field { flex-direction: column; align-items: stretch !important; gap: 3px !important; padding: var(--s1) 0 !important; }
 .field > input, .field > select, .field > textarea, .control { width: 100%; max-width: 420px; }
 .field > textarea { min-height: 0; }
 .inputRow { display: flex; gap: 6px; align-items: center; }
-.inputRow > input { flex: 0 1 420px; min-width: 0; }
+.inputRow > :is(input, select) { flex: 0 1 420px; min-width: 0; }
 /* Model names and prefixes are identifiers; the size stays the input's, so phones don't zoom. */
 .monoInput { font-family: var(--font-mono); }
 .note { font-size: var(--fs-sm); color: var(--muted); }
 .bad { color: var(--danger); }
 .testRow { flex-wrap: wrap; padding: var(--s1) 0 !important; }
+
+/* Save and Discard live in the page header, except on phones (below). */
+.headActions { display: flex; gap: var(--s2); }
+.saveBar { display: none; }
+@media (max-width: 700px) {
+  /* Labels are short; give the controls the room. */
+  .panel.panel { grid-template-columns: 88px minmax(0, 1fr); }
+  .headActions { display: none; }
+  /* Sticks above the tab bar while there are unsaved changes. */
+  .saveBar {
+    display: flex; align-items: center; gap: var(--s2); position: sticky; bottom: 0; z-index: 2;
+    margin: 0 calc(-1 * var(--gutter)); padding: var(--s2) var(--gutter); background: var(--panel); border-top: 1px solid var(--border);
+  }
+}
+.spin { flex-shrink: 0; }
+.spinning svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

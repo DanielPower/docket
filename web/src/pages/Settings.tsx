@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api";
+import { Icon } from "../components/Icon";
 import { cx } from "../cx";
 import { useAppData } from "../data";
 import ui from "../ui.module.css";
@@ -25,9 +26,9 @@ interface KeyEdit {
   remove: boolean;
 }
 
-const EFFORT_LABELS: Record<Effort, string> = { "": "Model default", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
-/** OpenAI-style APIs stop at high. */
-const effortsFor = (p: ChatProvider): Effort[] => (p === "anthropic" ? ["", "low", "medium", "high", "xhigh", "max"] : ["", "low", "medium", "high"]);
+const EFFORT_LABELS: Record<Effort, string> = { "": "Not sent (model default)", none: "Off (no reasoning)", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+/** OpenAI-style APIs can turn reasoning off and stop at high; Anthropic has no off. */
+const effortsFor = (p: ChatProvider): Effort[] => (p === "anthropic" ? ["", "low", "medium", "high", "xhigh", "max"] : ["", "none", "low", "medium", "high"]);
 
 const MODEL_PLACEHOLDER: Record<string, string> = {
   anthropic: "claude-sonnet-5-5",
@@ -98,14 +99,24 @@ export function SettingsPage() {
   const chatNeedsKey = keyMissing("chat", chat.provider, sameServer(saved.chat, chat));
   const embNeedsKey = emb.provider === "chat" ? chatNeedsKey : keyMissing("embeddings", emb.provider, sameServer(saved.embeddings, emb));
 
+  const discard = () => {
+    setForm(formOf(saved));
+    setKeys({ chat: { value: "", remove: false }, embeddings: { value: "", remove: false } });
+  };
+  const actions = (
+    <>
+      {dirty && <button onClick={discard}>Discard</button>}
+      <button className={ui.primary} disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
+    </>
+  );
+
   return (
     <div className={cx(ui.page, ui.narrow)}>
       <div className={ui.pageHead}>
         <h2>Settings</h2>
         <p>The AI services Docket uses. API keys stay on the server.</p>
         <span className={ui.spacer} />
-        {dirty && <button onClick={() => { setForm(formOf(saved)); setKeys({ chat: { value: "", remove: false }, embeddings: { value: "", remove: false } }); }}>Discard</button>}
-        <button className={ui.primary} disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
+        <div className={styles.headActions}>{actions}</div>
       </div>
 
       <section className={styles.section}>
@@ -113,9 +124,9 @@ export function SettingsPage() {
         <p className={styles.intro}>Reads new documents and proposes how to file them, answers questions in Ask, and designs components.</p>
         <dl className={cx(ui.kv, styles.panel)}>
           <dt>Status</dt>
-          <dd>{status?.ai ? <span>On · <span className={ui.mono}>{status.model}</span></span> : <span className={ui.muted}>Off</span>}</dd>
+          <dd className={styles.field}>{status?.ai ? <span className={styles.line}>On · <span className={ui.mono}>{status.model}</span></span> : <span className={cx(styles.line, ui.muted)}>Off</span>}</dd>
           <dt><label htmlFor="chat-provider">Provider</label></dt>
-          <dd>
+          <dd className={styles.field}>
             <select
               id="chat-provider"
               className={styles.control}
@@ -150,7 +161,13 @@ export function SettingsPage() {
                 <select id="chat-effort" className={styles.control} value={chat.effort} onChange={(e) => setChat({ effort: e.target.value as Effort })}>
                   {effortsFor(chat.provider).map((x) => <option key={x} value={x}>{EFFORT_LABELS[x]}</option>)}
                 </select>
-                <span className={styles.note}>How hard a reasoning model thinks. Leave it on the default for models that don't reason, which reject it.</span>
+                <span className={styles.note}>
+                  {chat.provider === "anthropic"
+                    ? "How hard the model thinks. Not sent leaves it to the model; some models reject it."
+                    : chat.provider === "openai"
+                      ? "How hard a reasoning model thinks. Off sends reasoning_effort none. Not sent suits models that don't reason, which reject it."
+                      : "Off switches thinking off in the chat template (enable_thinking: false), as Qwen3 and similar models on llama.cpp or vLLM expect. Not sent leaves it to the model."}
+                </span>
               </dd>
               <TestRow target="chat" input={input} disabled={!chat.model.trim()} />
             </>
@@ -168,15 +185,15 @@ export function SettingsPage() {
           <dt>Status</dt>
           <dd className={styles.field}>
             {!sem?.configured ? (
-              <span className={ui.muted}>Off</span>
+              <span className={cx(styles.line, ui.muted)}>Off</span>
             ) : sem.available ? (
-              <span>On · <span className={ui.mono}>{sem.model}</span>{sem.pending > 0 && <span className={ui.muted}> · {sem.pending} document{sem.pending === 1 ? "" : "s"} left to index</span>}</span>
+              <span className={styles.line}>On · <span className={ui.mono}>{sem.model}</span>{sem.pending > 0 && <span className={ui.muted}> · {sem.pending} document{sem.pending === 1 ? "" : "s"} left to index</span>}</span>
             ) : (
-              <span className={styles.bad}>Not working: {sem.reason}</span>
+              <span className={cx(styles.line, styles.bad)}>Not working: {sem.reason}</span>
             )}
           </dd>
           <dt><label htmlFor="emb-provider">Provider</label></dt>
-          <dd>
+          <dd className={styles.field}>
             <select
               id="emb-provider"
               className={styles.control}
@@ -194,7 +211,7 @@ export function SettingsPage() {
             <>
               <dt>Server</dt>
               <dd className={styles.field}>
-                <span className={styles.note}>
+                <span className={cx(styles.note, styles.line)}>
                   Uses <span className={ui.mono}>{chat.baseUrl || DEFAULT_BASE_URL[chat.provider as "openai"] || "the language model's server"}</span> and its key.
                 </span>
               </dd>
@@ -239,6 +256,8 @@ export function SettingsPage() {
           )}
         </dl>
       </section>
+      {/* Phones: the header's Save is out of reach while editing lower down. */}
+      {dirty && <div className={styles.saveBar}><span className={ui.muted}>Unsaved changes</span><span className={ui.spacer} />{actions}</div>}
     </div>
   );
 }
@@ -281,7 +300,7 @@ function KeyRow(props: {
   const { edit, saved } = props;
   const kept = saved.apiKeySet && props.sameServer && !edit.remove;
   const placeholder = kept
-    ? `Saved${saved.apiKeyHint ? ` (…${saved.apiKeyHint})` : ""}. Type to replace.`
+    ? `Saved${saved.apiKeyHint ? ` (…${saved.apiKeyHint})` : ""}`
     : props.provider === "openai_compatible" ? "Only if the server needs one" : "Required";
   let note: ReactNode = null;
   if (saved.apiKeySet && !props.sameServer && !edit.value) note = "The saved key belongs to another server, so it won't be sent here. Enter the key for this one.";
@@ -343,42 +362,85 @@ function ModelRow(props: { id: string; target: Target; needsKey: boolean; input:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn, nonce, props.target, props.needsKey]);
 
-  // Embedding models first for embeddings, the rest first for the language model.
-  const sorted = useMemo(() => {
-    if (!models) return [];
+  // Group the list: embedding models are the likely ones for embeddings, the rest for the language model.
+  const groups = useMemo(() => {
+    if (!models) return null;
     const isEmb = (m: string) => /embed/i.test(m);
-    return [...models.filter((m) => (props.target === "embeddings") === isEmb(m)), ...models.filter((m) => (props.target === "embeddings") !== isEmb(m))];
+    const likely = models.filter((m) => (props.target === "embeddings") === isEmb(m));
+    const other = models.filter((m) => (props.target === "embeddings") !== isEmb(m));
+    return { likely, other };
   }, [models, props.target]);
 
-  const listId = `${props.id}-list`;
-  const known = !!models && models.includes(props.value.trim());
+  const value = props.value.trim();
+  const listed = !!models?.includes(value);
+  // Typing a name is for models the server doesn't list (or when the list can't load).
+  const [typing, setTyping] = useState(false);
+  const custom = !models?.length || typing || (!!value && !listed);
+  const CUSTOM = "\u0000custom";
+
   return (
     <>
       <dt><label htmlFor={props.id}>Model</label></dt>
       <dd className={styles.field}>
         <div className={styles.inputRow}>
-          <input
-            id={props.id}
-            className={styles.monoInput}
-            list={listId}
-            autoComplete="off"
-            spellCheck={false}
-            value={props.value}
-            placeholder={props.placeholder}
-            onChange={(e) => props.onChange(e.target.value)}
-          />
-          <button className={cx(ui.ghost, ui.compact)} disabled={loading || props.needsKey} onClick={() => setNonce((n) => n + 1)} title="Load the model list again">
-            {loading ? "Loading…" : "Reload"}
+          {custom ? (
+            <input
+              id={props.id}
+              className={styles.monoInput}
+              autoComplete="off"
+              spellCheck={false}
+              value={props.value}
+              placeholder={props.placeholder}
+              onChange={(e) => props.onChange(e.target.value)}
+            />
+          ) : (
+            <select
+              id={props.id}
+              className={styles.monoInput}
+              value={value}
+              onChange={(e) => {
+                if (e.target.value === CUSTOM) {
+                  setTyping(true);
+                  props.onChange("");
+                } else props.onChange(e.target.value);
+              }}
+            >
+              <option value="" disabled>Choose a model…</option>
+              {groups && groups.other.length > 0 && groups.likely.length > 0 ? (
+                <>
+                  <optgroup label={props.target === "embeddings" ? "Embedding models" : "Models"}>
+                    {groups.likely.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </optgroup>
+                  <optgroup label="Other models">
+                    {groups.other.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </optgroup>
+                </>
+              ) : (
+                models!.map((m) => <option key={m} value={m}>{m}</option>)
+              )}
+              <option value={CUSTOM}>Another model (type its name)…</option>
+            </select>
+          )}
+          <button
+            className={cx(ui.icon, styles.spin, loading && styles.spinning)}
+            disabled={loading || props.needsKey}
+            onClick={() => setNonce((n) => n + 1)}
+            title="Load the model list again"
+            aria-label="Load the model list again"
+          >
+            <Icon name="refresh" size={15} />
           </button>
         </div>
-        <datalist id={listId}>{sorted.map((m) => <option key={m} value={m} />)}</datalist>
         {props.needsKey ? (
-          <span className={styles.note}>Enter the API key to see the models it can use.</span>
+          <span className={styles.note}>Enter the API key to choose from the provider's models.</span>
         ) : error ? (
-          <span className={cx(styles.note, styles.bad)}>Couldn't load the model list: {error}</span>
-        ) : models ? (
+          <span className={cx(styles.note, styles.bad)}>Couldn't load the model list, so type the model's name. {error}</span>
+        ) : models && !models.length ? (
+          <span className={styles.note}>The server lists no models; type the model's name.</span>
+        ) : models && custom ? (
           <span className={styles.note}>
-            {models.length} model{models.length === 1 ? "" : "s"} available{props.value.trim() && !known ? ". This one isn't in the list; check the name." : ". Pick one or type its name."}
+            {value && !listed ? "Not in the server's list of models; check the name. " : ""}
+            <button className={ui.link} onClick={() => { setTyping(false); if (!listed) props.onChange(""); }}>Choose from the {models.length} listed models</button>
           </span>
         ) : null}
       </dd>
