@@ -117,7 +117,7 @@ Settings has two parts, both optional. Docket works without AI; documents then a
   - **OpenAI-compatible**: any server with the Chat Completions API, given its base URL up to `/v1` (llama-swap, llama-server, Ollama, vLLM, LiteLLM, OpenRouter…). The key is optional. The server must support structured outputs (`response_format` with a JSON schema) and, for Ask, tool calls; llama-server needs `--jinja` for tools.
 - **Search by meaning**: an embedding model behind an OpenAI-compatible embeddings API, or the same server as the language model.
 
-The model field suggests the models the provider lists, and **Test** tries the settings before you save. Keys are stored in Docket's database and never sent back to the browser; a saved key is only used with the provider and base URL it was saved for. Effort is sent only when set: Anthropic takes `low` to `max`, OpenAI-style APIs `low` to `high` as `reasoning_effort`. PDFs are attached for Anthropic and OpenAI only.
+The model is picked from the models the provider lists (or typed, for one it doesn't list), and **Test** tries the settings before you save. Keys are stored in Docket's database and never sent back to the browser; a saved key is only used with the provider and base URL it was saved for. Effort is sent only when set: Anthropic takes `low` to `max`, OpenAI-style APIs `low` to `high` as `reasoning_effort`. **Off** turns reasoning off: `reasoning_effort: "none"` for OpenAI, and `chat_template_kwargs: {"enable_thinking": false}` for OpenAI-compatible servers (Qwen3 and similar on llama.cpp or vLLM). PDFs are attached for Anthropic and OpenAI only.
 
 The settings are read at startup and reloaded when they change, also by a worker running in another process.
 
