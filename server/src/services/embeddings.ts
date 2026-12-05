@@ -293,11 +293,14 @@ export async function embedDocument(id: string): Promise<void> {
 export async function refreshTitleChunk(id: string): Promise<void> {
   const cfg = embeddingConfig();
   if (!state.available || !cfg) return;
-  const [doc] = await sql<{ title: string; embedded: boolean }[]>`
-    select e.title, d.embedded_model = ${cfg.model} as embedded
+  const [doc] = await sql<{ title: string; embedded: boolean; current: string | null }[]>`
+    select e.title, d.embedded_model = ${cfg.model} as embedded,
+      (select content from document_chunk c where c.entity_id = d.entity_id and c.chunk = 0) as current
     from document d join entity e on e.id = d.entity_id where d.entity_id = ${id}`;
   // Not embedded yet: the background job will do the whole document.
   if (!doc?.embedded || !doc.title.trim()) return;
+  // Saving a document without renaming it leaves nothing to do.
+  if (doc.current === doc.title) return;
   const [v] = await embedDocuments([doc.title], cfg);
   await sql`
     insert into document_chunk (entity_id, chunk, content, embedding)

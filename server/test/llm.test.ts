@@ -111,3 +111,15 @@ test("tool loop runs tools, reports bad input to the model, and stops at maxStep
 test("lists an OpenAI-compatible server's models", async () => {
   assert.deepEqual(await listModels({ provider: "openai_compatible", baseUrl, apiKey: "" }), ["gemma", "qwen3"]);
 });
+
+test("effort off: thinking off in the chat template locally, reasoning_effort none on OpenAI, never overridden", async () => {
+  const req = { name: "t", schema: z.object({ answer: z.string() }), maxTokens: 10, system: [], messages: [{ role: "user" as const, content: "hi" }], effort: "low" as const };
+  replies = [say('{"answer":"ok"}'), say('{"answer":"ok"}')];
+  requests.length = 0;
+  await structured({ ...cfg(), effort: "none" }, req);
+  await structured({ ...cfg(), provider: "openai", effort: "none" }, req);
+  assert.deepEqual(requests[0].chat_template_kwargs, { enable_thinking: false });
+  assert.equal(requests[0].reasoning_effort, undefined);
+  assert.equal(requests[1].reasoning_effort, "none");
+  assert.equal(requests[1].chat_template_kwargs, undefined);
+});
